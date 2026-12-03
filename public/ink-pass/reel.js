@@ -5,6 +5,7 @@
   const { KINDS } = rules;
   const kinds = Object.keys(KINDS);
   const columns = ['左', '中', '右'];
+  const rows = ['上', '中', '下'];
   const sample = ['mountain', 'wind', 'water', 'fire', 'water', 'mountain', 'wind', 'mountain', 'fire'];
   const stopTimes = [350, 520, 720];
   const fastStopTimes = [265, 410, 575];
@@ -149,6 +150,9 @@
     if (gildedCells?.length) words.push('重彩');
     if (breezeCell != null) words.push('借风');
     if (result.heldColumn != null) words.push('保留' + columns[result.heldColumn] + '列');
+    if (result.excludedRune) words.push('封' + KINDS[result.excludedRune].glyph + '符');
+    if (result.pincerCell != null) words.push('合翼 · ' + rows[Math.floor(result.pincerCell / 3)] + '排成线');
+    for (const key of result.coreBonuses ?? []) words.push(rules.CORES[key].name);
     if (rebate) words.push('返 ' + rebate + ' 金');
     if (bonusGold) words.push('多线 +' + bonusGold + ' 金');
     return words.join(' · ');
@@ -164,6 +168,14 @@
     if (groups.some(group => group.grade === 'scarlet')) marks.push(symbolAmount('rare', '朱印', 'ink-reel-stat ink-reel-rare'));
     if (gildedCells?.length) marks.push(symbolAmount('gild', '重彩', 'ink-reel-stat ink-reel-gild'));
     if (breezeCell != null) marks.push(symbolAmount('waves', '借风', 'ink-reel-stat ink-reel-breeze'));
+    if (result.pincerCell != null) marks.push(symbolAmount('seal', '合翼', 'ink-reel-stat ink-reel-breeze'));
+    if (result.excludedRune) marks.push(element('span', 'ink-reel-stat ink-reel-sealed-result', '封' + KINDS[result.excludedRune].glyph));
+    if (result.coreBonuses?.length) {
+      const bonuses = result.coreBonuses.map(key => rules.CORES[key].name);
+      const mark = symbolAmount('seal', bonuses.length > 1 ? '+' + bonuses.length : bonuses[0], 'ink-reel-stat ink-reel-core-bonus');
+      mark.title = bonuses.join(' · ');
+      marks.push(mark);
+    }
     if (rebate) marks.push(element('span', 'ink-reel-stat ink-reel-gain', `返 ${rebate} 金`));
     if (bonusGold) marks.push(element('span', 'ink-reel-stat ink-reel-gain', `多线 +${bonusGold} 金`));
     return marks;
@@ -173,11 +185,13 @@
     const action = emergency ? '急转' : '转符';
     if (busy) {
       if (motion.type === 'nudge') return '正在拨动' + columns[motion.column] + '列';
+      if (motion.type === 'pincer') return '两侧符纹合拢';
       return !emergency && result?.free ? '免费转符中' : action + '中';
     }
     if (emergency && state.surgeUsed) return '急转已用，每波只能使用一次';
     const held = !emergency && state.heldColumn != null ? '，保留' + columns[state.heldColumn] + '列' : '';
-    const label = (price === 0 ? '免费转符' : action) + '，花费 ' + price + ' 金' + held;
+    const sealed = !emergency && state.excludedRune ? '，新落符排除' + KINDS[state.excludedRune].glyph : '';
+    const label = (price === 0 ? '免费转符' : action) + '，花费 ' + price + ' 金' + held + sealed;
     if (ready) return label;
     if (emergency && !rules.surgeAvailable(state)) return label + '，本波尚未开放急转';
     if (!emergency && state.phase !== 'prepare') return label + '，准备阶段可用';
@@ -226,7 +240,7 @@
 
   function movesTrack(session, track) {
     const { motion, result } = session;
-    if (!motion) return false;
+    if (!motion || motion.type === 'pincer') return false;
     if (motion.type === 'nudge') return motion.column === track.column;
     return motion.type !== 'spin' || result?.heldColumn !== track.column;
   }
@@ -432,6 +446,69 @@
       return row;
     }
 
+    function sealControls(session) {
+      const { state, busy } = session;
+      if (busy || state.waiting.length || !state.cores.includes('seal')) return null;
+      const choices = rules.sealOptions(state);
+      if (!choices.length) return null;
+      const panel = element('div', 'ink-reel-hold ink-reel-seal');
+      const title = element('span', 'ink-reel-hold-title');
+      title.append(symbol('seal'), '封符');
+      const group = element('div', 'ink-reel-hold-choices');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', '选一个符纹从下一转的新落符中排除');
+      for (const kind of choices) {
+        const active = state.excludedRune === kind;
+        const glyph = KINDS[kind].glyph;
+        const button = element('button', 'ink-reel-hold-choice ink-reel-seal-choice', glyph);
+        button.id = 'seal-' + kind;
+        button.type = 'button';
+        button.dataset.kind = kind;
+        button.setAttribute('aria-pressed', String(active));
+        button.setAttribute('aria-label', (active ? '取消封' : '封') + glyph + '符');
+        button.title = button.getAttribute('aria-label');
+        button.addEventListener('click', () => submit(session, { type: 'seal', kind }));
+        group.append(button);
+      }
+      const note = state.excludedRune ? '避开' + KINDS[state.excludedRune].glyph + '符' : '下转排除';
+      panel.append(title, group, element('span', 'ink-reel-hold-note', note));
+      return panel;
+    }
+
+    function pincerControls(session) {
+      if (session.busy || session.state.waiting.length) return null;
+      const candidates = rules.pincerOptions(session.state);
+      if (!candidates.length) return null;
+      const panel = element('div', 'ink-reel-hold ink-reel-pincer');
+      const title = element('span', 'ink-reel-hold-title');
+      title.append(symbol('seal'), '合翼');
+      const group = element('div', 'ink-reel-hold-choices');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', '左右同符，花 1 金补中间一格');
+      for (const { row, kind } of candidates) {
+        const label = rows[row] + '排' + KINDS[kind].glyph + '符';
+        const button = element('button', 'ink-reel-hold-choice ink-reel-pincer-choice');
+        button.id = 'pincer-' + row;
+        button.type = 'button';
+        button.append(element('span', '', rows[row]), element('strong', '', KINDS[kind].glyph));
+        button.setAttribute('aria-label', '合翼补齐' + label + '，花费 1 金');
+        button.title = button.getAttribute('aria-label');
+        const highlight = enabled => {
+          for (const [column, track] of session.tracks.entries()) {
+            track.tiles[row]?.classList.toggle(column === 1 ? 'ink-rune-pincer-center' : 'ink-rune-pincer-edge', enabled);
+          }
+        };
+        button.addEventListener('pointerenter', () => highlight(true));
+        button.addEventListener('focus', () => highlight(true));
+        button.addEventListener('pointerleave', () => { if (!button.matches(':focus-visible')) highlight(false); });
+        button.addEventListener('blur', () => highlight(false));
+        button.addEventListener('click', () => submit(session, { type: 'pincer', row }));
+        group.append(button);
+      }
+      panel.append(title, group, symbolAmount('coin', rules.PINCER_PRICE + ' 金', 'ink-reel-hold-note ink-reel-pincer-price'));
+      return panel;
+    }
+
     function streakStatus(state) {
       const target = rules.STREAK_TARGET;
       const status = element('div', 'ink-spin-streak');
@@ -452,7 +529,7 @@
     }
 
     function showControls(session, announce = false) {
-      const { node, state, result, controls, emergency, busy, motion, fightNode, coreNode, board, announcement } = session;
+      const { node, state, result, controls, strategies, emergency, busy, motion, fightNode, coreNode, board, announcement } = session;
       const price = emergency ? rules.surgePrice(state) : rules.spinPrice(state);
       const ready = emergency ? rules.canSurge(state) : state.phase === 'prepare' && !state.waiting.length && state.gold >= price;
       const type = emergency ? 'surge' : 'spin';
@@ -478,7 +555,7 @@
       actions.append(run);
       if (!emergency && fightNode) actions.append(fightNode);
 
-      const summary = busy ? '转轴正在落定。' : outcomeText(result, emergency);
+      const summary = busy ? (motion.type === 'pincer' ? '两侧符纹正在合拢。' : '转轴正在落定。') : outcomeText(result, emergency);
       const info = element('p', 'ink-reel-result');
       info.setAttribute('aria-hidden', 'true');
       info.title = summary;
@@ -488,6 +565,9 @@
       controls.replaceChildren(actions, info);
       const hold = emergency ? null : holdControls(session);
       if (hold) controls.append(hold);
+      const extras = emergency ? [] : [sealControls(session), pincerControls(session)].filter(Boolean);
+      strategies.replaceChildren(...extras);
+      strategies.hidden = !extras.length;
       const showStreak = !busy && !emergency && state.fastPlay === true && (state.freeSpin || state.spinStreak > 0);
       if (showStreak || coreNode) {
         const meta = element('div', 'ink-reel-meta');
@@ -524,13 +604,14 @@
       const node = element('section', emergency ? 'ink-reel ink-reel-emergency' : 'ink-reel');
       const board = element('div', 'ink-reel-board');
       const controls = element('div', 'ink-reel-controls');
+      const strategies = element('div', 'ink-reel-strategies');
       const announcement = element('p', 'ui-sr-only');
       announcement.setAttribute('role', 'status');
       announcement.setAttribute('aria-live', 'polite');
       announcement.setAttribute('aria-atomic', 'true');
       const result = state.roll;
       const reel = result?.reel ?? sample;
-      const session = { node, board, controls, announcement, state, result, coreNode, fightNode, emergency, motion, busy: Boolean(motion),
+      const session = { node, board, controls, strategies, announcement, state, result, coreNode, fightNode, emergency, motion, busy: Boolean(motion),
         tracks: [], timers: new Set(), gesture: null };
       active = session;
       board.setAttribute('role', 'group');
@@ -549,7 +630,7 @@
         if (movesTrack(session, track)) {
           fillStrip(track, columnOf(motion.previousReel ?? sample, column), final, motion);
         } else {
-          showColumn(track, final);
+          showColumn(track, motion?.type === 'pincer' ? columnOf(motion.previousReel ?? reel, column) : final);
         }
         if (held === column) {
           window.classList.add('ink-reel-held');
@@ -561,7 +642,7 @@
         board.append(window);
       }
       if (!motion) showOutcome(session, animateOutcome);
-      node.append(board, controls, announcement);
+      node.append(board, controls, strategies, announcement);
       showControls(session, animateOutcome);
       return node;
     }
@@ -646,7 +727,28 @@
       if (!session?.busy || session.started) return;
       session.started = true;
       const { motion, tracks } = session;
-      if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+      if (motion.type === 'pincer') {
+        const cell = session.result.pincerCell;
+        const row = Math.floor(cell / 3);
+        const track = tracks[1];
+        const overlay = element('div', 'ink-reel-guide ink-pincer-motion');
+        overlay.setAttribute('aria-hidden', 'true');
+        overlay.append(guideMark(cell - 1, 'ink-pincer-wing ink-pincer-wing-left'),
+          guideMark(cell + 1, 'ink-pincer-wing ink-pincer-wing-right'));
+        if (!reduced) session.board.append(overlay);
+        later(session, reduced ? 0 : 210, () => {
+          overlay.remove();
+          const kind = session.result.reel[cell];
+          const next = tile(kind, cell);
+          track.tiles[row].replaceWith(next);
+          track.tiles[row] = next;
+          track.runes[row] = kind;
+          if (!reduced) next.classList.add('ink-rune-pincer-reveal');
+          onStop({ column: 1 });
+          finish(session);
+        });
+      } else if (reduced) {
         later(session, 0, () => {
           const moving = tracks.filter(track => movesTrack(session, track));
           for (const track of moving) {

@@ -981,6 +981,39 @@ button:focus-visible { outline: 2px solid #9e4537; outline-offset: 2px; }
 .chapter-detail { color: #6b5546; font-size: 3.35cqw; line-height: 1.42; }
 .sheet-options { display: grid; gap: 1.45cqw; }
 .sheet-options .small-button { min-height: 10cqw; white-space: normal; }
+.stratagem-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 1.4cqw; }
+.stratagem-tools > .small-button { width: auto; flex: 1 1 auto; min-height: max(29px, 8.8cqw); padding-inline: 2.35cqw; white-space: nowrap; }
+.stratagem-tools .refresh-core { display: inline-flex; align-items: center; gap: 1.35cqw; }
+.stratagem-tools .refresh-core .ui-metric { color: #a16937; }
+.stratagem-choices > .item:nth-child(-n+2) { border-color: #7e8a653d; background: linear-gradient(95deg, #e2e1ca, #f2e6cc); }
+.rune-bag, .inscription-list { display: grid; border-block: 1px solid var(--rule); }
+.rune-bag-line {
+  display: grid;
+  grid-template-columns: 5.3cqw 1fr 11cqw;
+  align-items: center;
+  gap: 2.4cqw;
+  padding: 2cqw .8cqw;
+  border-bottom: 1px solid #b0986b36;
+  color: #594338;
+}
+.rune-bag-line > strong { font: 850 5.1cqw/1 var(--song); color: #3d5542; }
+.rune-bag-line > span { font: 720 3.2cqw/1 var(--ui); text-align: end; font-variant-numeric: tabular-nums; }
+.rune-bag-chance { appearance: none; width: 100%; height: 1.5cqw; accent-color: #667849; background: #624d2d29; }
+.rune-bag-chance::-webkit-progress-bar { background: #624d2d29; }
+.rune-bag-chance::-webkit-progress-value { background: #667849; }
+.rune-bag-chance::-moz-progress-bar { background: #667849; }
+.inscription-entry {
+  display: grid;
+  grid-template-columns: 12cqw 1fr;
+  gap: 2.2cqw;
+  align-items: baseline;
+  padding: 2.2cqw .8cqw;
+  border-bottom: 1px solid #b0986b36;
+  color: #695347;
+  font: 590 3.35cqw/1.5 var(--ui);
+}
+.inscription-entry > strong { color: #5b3c2c; font: 850 4.05cqw/1.2 var(--song); }
+.rune-bag-line:last-child, .inscription-entry:last-child { border-bottom: 0; }
 .difficulty-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.45cqw; }
 .difficulty-presets button { min-height: 10.3cqw; font-size: 3.7cqw; }
 .difficulty-presets button[aria-pressed="true"] { border-color: #693129; background: #873e32; color: #fff0da; box-shadow: inset 0 0 0 1px #ead1a66e; }

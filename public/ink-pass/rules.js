@@ -45,7 +45,22 @@
     line: { name: '直锋', detail: '对满血敌人增伤 30%。' },
     curl: { name: '回锋', detail: '触发一次邻近溅射，或给第一名溅射目标附加 19% 攻击伤害。' },
     guard: { name: '藏锋', detail: '生命上限 +4。' },
+    chisel: { name: '断砚', detail: '攻击忽略敌人最多 1.6 点护甲。' },
+    execute: { name: '沉锋', detail: '对生命不超过 40% 的敌人增伤 30%。' },
+    focus: { name: '叠痕', detail: '连续攻击同一主目标时，从第二击起对它增伤 20%。' },
+    momentum: { name: '掠毫', detail: '攻击击杀敌人后，下一次攻击提前 0.2 秒。' },
+    drag: { name: '曳墨', detail: '主攻击的减速时间增加 0.6 秒，原先没有减速也生效。' },
+    fray: { name: '锁毫', detail: '对已经减速的敌人增伤 25%。' },
+    veil: { name: '压绢', detail: '每波首次受击时减伤 65%。' },
+    shelter: { name: '护页', detail: '开战时为相邻友军各加 2 点护盾。' },
+    mend: { name: '缝墨', detail: '每第三击为附近生命比例最低的伤兵恢复 2 点生命。' },
   };
+  const MARK_POOLS = {
+    line: ['line', 'chisel', 'execute', 'focus'],
+    curl: ['curl', 'momentum', 'drag', 'fray'],
+    guard: ['guard', 'veil', 'shelter', 'mend'],
+  };
+  const RARE_MARKS = Object.values(MARK_POOLS).flatMap(pool => pool.slice(1));
   const KINDS = {
     mountain: { name: '岩卫', glyph: '山', role: '拦截', sprite: 0, hp: 17, damage: 3.6, interval: 26, reach: .43, paths: {
       bastion: { name: '镇关', detail: '生命增加，承受攻击更少。', hp: 9, armor: 1.5 },
@@ -75,10 +90,28 @@
     alchemist: { name: '炼墨', detail: '整盘转符未连线时额外获得 1 点墨魂。' },
     still: { name: '定盘', detail: '拨列少花 1 金。' },
     anchor: { name: '留列', detail: '每波可留一次。看完盘面选一列，下一次整盘转符只转其余两列。' },
+    seal: { name: '封符', detail: '每波可选一种符纹。下一次整盘转符的落符排除它，原样保留的列照常结算。' },
+    vanguard: { name: '先声', detail: '本波首次横线招来的守军，额外获得 1 点经验。' },
+    credit: { name: '留筹', detail: '每波第一次付费整盘落空后，下次付费整盘少花 2 金，最低花 1 金。' },
+    glean: { name: '引墨', detail: '每波第一次招募出现斜线时，立即获得 1 点墨魂。' },
+    pincer: { name: '合翼', detail: '空盘可选一行。若左右同符，花 1 金补上中间一格并结算连线。每波一次。' },
+    cross: { name: '并曜', detail: '同波首次招齐不同系别时，凑齐的那一盘新兵各多 1 点经验。' },
+    relay: { name: '接脉', detail: '每波首次消耗异系祭兵时，主力额外获得 1 点经验。' },
+    formation: { name: '成阵', detail: '以至少三种守军开战，关门初始获得 3 点护盾。' },
+    dualmark: { name: '叠印', detail: '吞噬时可保留一枚主印，再继承另一枚不同的副印。' },
+    reprise: { name: '回卷', detail: '本波首次付费整盘连成至少两线，送一次免费转符。' },
+    mend: { name: '安营', detail: '守住一波且没有漏敌时，修复关门 2 点耐久。' },
+    supply: { name: '伏甲', detail: '以至少 8 金开战时，每位前排守军初始获得 3 点护盾。' },
   };
   const CORE_TIERS = [
     ['echo', 'refund', 'edge'], ['breeze', 'chain', 'laststand'], ['alchemist', 'still', 'anchor'],
   ];
+  const CORE_EXTRAS = [
+    ['seal', 'vanguard', 'credit', 'glean'],
+    ['pincer', 'cross', 'relay', 'formation'],
+    ['dualmark', 'reprise', 'mend', 'supply'],
+  ];
+  const PINCER_PRICE = 1;
   const GILDED = {
     mountain: { name: '鎏金岩卫', detail: '额外获得 5 点生命，开战时为相邻友军各加 3 点护盾。', hp: 5, allyShield: 3 },
     fire: { name: '鎏金焰师', detail: '每第五次攻击引发一次更广的爆焰，额外打击附近敌人。', burstEvery: 5 },
@@ -234,6 +267,7 @@
       waiting: [], roll: null, spins: 0, totalSpins: 0, nextId: stage.starters.length + 1,
       cores: [], relic: null, inventory: [], nudgeUsed: false, surgeUsed: false, laststandUsed: false,
       heldColumn: null, holdUsed: false,
+      excludedRune: null, spinCredit: 0, coreSpent: [], coreRefreshes: [], waveKinds: [],
       soul: 0, soulFed: false, events: [], battle: null, reports: [],
       defeated: 0, raised: 0, scarlets: 0, gilded: 0, fed: 0, ticks: 0,
     };
@@ -272,22 +306,25 @@
     });
   }
 
-  function runeWeights(state) {
+  function runeWeights(state, excludedRune = null) {
     const weights = Object.fromEntries(RUNES.map(key => [key, 1]));
-    if (!state.cores.includes('echo')) return weights;
-    const lead = state.army.filter(Boolean).reduce((best, unit) => !best || unit.xp > best.xp ? unit : best, null);
-    if (lead) weights[lead.kind] += 1.25;
+    if (state.cores.includes('echo')) {
+      const lead = state.army.filter(Boolean).reduce((best, unit) => !best || unit.xp > best.xp ? unit : best, null);
+      if (lead) weights[lead.kind] += 1.25;
+    }
+    if (RUNES.includes(excludedRune)) weights[excludedRune] = 0;
     return weights;
   }
 
   function spinPrice(state) {
-    const price = 3 + state.spins;
-    if (state.fastPlay !== true) return price;
-    return state.freeSpin === true ? 0 : Math.min(price, FAST_SPIN_CAP);
+    const fast = state.fastPlay === true;
+    if (state.freeSpin === true) return 0;
+    const price = fast ? Math.min(3 + state.spins, FAST_SPIN_CAP) : 3 + state.spins;
+    return Math.max(1, price - (state.spinCredit ?? 0));
   }
 
   function showRoll(state, reel, matches, { rebate = 0, rerolledColumn = null, nudgeDirection = null,
-    breezeCell = null, emergency = false } = {}) {
+    breezeCell = null, pincerCell = null, emergency = false } = {}) {
     const gildChance = state.boostedRolls === true ? BOOSTED_GILD_CHANCE : GILD_CHANCE;
     const groups = matches.map(group => {
       if (group.grade !== 'plain' || !GILDED[group.kind] || random(state, 'gradeSeed') >= gildChance) return group;
@@ -295,6 +332,7 @@
     });
     const gildedCells = groups.filter(group => group.grade === 'gilded').flatMap(group => group.cells).sort((a, b) => a - b);
     state.roll = { reel, groups, rebate, rerolledColumn, nudgeDirection, breezeCell, emergency, gildedCells };
+    if (pincerCell !== null) state.roll.pincerCell = pincerCell;
     return groups;
   }
 
@@ -306,44 +344,79 @@
     return groups.reduce((total, group) => total + group.lines.length, 0);
   }
 
+  function recruitMark(state, mark, grade, id) {
+    if (!mark) return mark;
+    const rare = grade === 'scarlet' || grade === 'gilded';
+    if (!rare && state.wave < 2) return mark;
+    const pool = rare ? RARE_MARKS : MARK_POOLS[mark];
+    if (!pool) return mark;
+    // A recruit's identity supplies a repeatable draw across saved runs.
+    const stream = { randomSeed: (state.seed ^ Math.imul(id, 0x9E3779B9) ^ 0xB5297A4D) >>> 0 };
+    return pool[Math.floor(random(stream) * pool.length)];
+  }
+
   function makeRecruit(state, { kind, mark, grade }, xp = 0) {
+    const id = state.nextId++;
     state.raised++;
     if (grade === 'scarlet') state.scarlets++;
     if (grade === 'gilded') state.gilded++;
-    return { id: state.nextId++, kind, mark, grade, xp, path: null };
+    return { id, kind, mark: recruitMark(state, mark, grade, id), grade, xp, path: null };
   }
 
   function recruit(state, reel, matches, options) {
     const groups = showRoll(state, reel, matches, options);
     const nudged = state.roll.rerolledColumn !== null;
+    const pinched = options?.pincerCell != null;
     const xp = nudged && state.cores.includes('edge') ? 1 : 0;
-    state.waiting = groups.map(group => makeRecruit(state, group, xp));
+    const leading = groups.findIndex(group => group.lines.some(line => line.mark === 'line'));
+    const vanguard = leading >= 0 && triggerCore(state, 'vanguard');
+    const previousKinds = state.waveKinds ?? [];
+    const waveKinds = [...new Set([...previousKinds, ...groups.map(group => group.kind)])];
+    const cross = waveKinds.length >= 2 && waveKinds.length > previousKinds.length && triggerCore(state, 'cross');
+    state.waveKinds = waveKinds;
+    if (groups.some(group => group.lines.some(line => line.mark === 'curl')) && triggerCore(state, 'glean')) addSoul(state, 1);
+    state.waiting = groups.map((group, index) => makeRecruit(state, group, xp + Number(vanguard && index === leading) + Number(cross)));
     if (groups.length && state.cores.includes('laststand') && state.gate <= 6 && !state.laststandUsed) {
       state.laststandUsed = true;
       state.waiting.push(makeRecruit(state, { kind: groups[0].kind, mark: null, grade: 'plain' }));
     }
     const count = state.waiting.length;
     state.roll.recruited = count;
-    state.events = [{ type: nudged ? 'nudge' : 'spin', count, ...rollQuality(groups) }];
+    state.events = [{ type: pinched ? 'pincer' : nudged ? 'nudge' : 'spin', count, ...rollQuality(groups) }];
   }
 
   function addSoul(state, amount) {
     state.soul = Math.min(SOUL_CAP, state.soul + amount);
   }
 
-  function fullReel(state, guaranteeLine = false, heldColumn = null) {
-    const draw = runeDrawer(state);
+  function coreAvailable(state, key) {
+    return state.cores.includes(key) && !state.coreSpent?.includes(key);
+  }
+
+  function spendCore(state, key) {
+    (state.coreSpent ??= []).push(key);
+  }
+
+  function triggerCore(state, key) {
+    if (!coreAvailable(state, key)) return false;
+    spendCore(state, key);
+    (state.roll.coreBonuses ??= []).push(key);
+    return true;
+  }
+
+  function fullReel(state, guaranteeLine = false, heldColumn = null, excludedRune = null) {
+    const draw = runeDrawer(state, excludedRune);
     const reel = Array.from({ length: 9 }, (_, cell) => cell % 3 === heldColumn ? state.roll.reel[cell] : draw());
     let groups = groupsFor(reel);
     const assistChance = (state.difficulty?.assist ?? DIFFICULTY_PRESETS.fast.assist) / 100;
     if (!groups.length && ((state.boostedRolls === true && random(state, 'assistSeed') < assistChance) || guaranteeLine)) {
-      const candidates = nearMisses(reel, true).filter(({ cell }) => cell % 3 !== heldColumn);
+      const candidates = nearMisses(reel, true).filter(({ cell, kind }) => cell % 3 !== heldColumn && kind !== excludedRune);
       if (candidates.length) {
         const { cell, kind } = candidates[Math.floor(random(state, 'assistSeed') * candidates.length)];
         reel[cell] = kind;
       } else if (guaranteeLine) {
-        const anchor = heldColumn ?? PAYLINES[0].cells[0];
-        for (const cell of PAYLINES[0].cells) reel[cell] = reel[anchor];
+        const line = heldColumn === null ? PAYLINES[0] : PAYLINES[3 + (heldColumn + 1) % 3];
+        for (const cell of line.cells) reel[cell] = reel[line.cells[0]];
       }
       groups = groupsFor(reel);
     }
@@ -351,12 +424,13 @@
     return { reel, groups };
   }
 
-  function runeDrawer(state) {
-    const weights = runeWeights(state);
-    const weight = RUNES.reduce((sum, kind) => sum + weights[kind], 0);
+  function runeDrawer(state, excludedRune = null) {
+    const weights = runeWeights(state, excludedRune);
+    const choices = RUNES.filter(kind => weights[kind] > 0);
+    const weight = choices.reduce((sum, kind) => sum + weights[kind], 0);
     return () => {
       let value = random(state) * weight;
-      return RUNES.find(kind => (value -= weights[kind]) < 0) || RUNES.at(-1);
+      return choices.find(kind => (value -= weights[kind]) < 0) || choices.at(-1);
     };
   }
 
@@ -364,26 +438,37 @@
     const cost = spinPrice(state);
     if (state.waiting.length || cost > state.gold) return false;
     const fast = state.fastPlay === true;
-    const free = fast && state.freeSpin === true;
+    const free = cost === 0;
     const heldColumn = validColumn(state.heldColumn) && canHoldColumn(state) ? state.heldColumn : null;
-    const { reel, groups } = fullReel(state, fast && state.totalSpins === 0, heldColumn);
+    const excludedRune = sealOptions(state).includes(state.excludedRune) ? state.excludedRune : null;
+    const { reel, groups } = fullReel(state, fast && state.totalSpins === 0, heldColumn, excludedRune);
     const rebate = cost > 0 && state.cores.includes('refund') && !groups.length ? 1 : 0;
     state.gold -= cost - rebate;
-    if (!free) state.spins++;
+    if (!free) {
+      state.spins++;
+      state.spinCredit = 0;
+    }
     state.totalSpins++;
     state.heldColumn = null;
+    state.excludedRune = null;
     recruit(state, reel, groups, { rebate });
+    if (excludedRune !== null) {
+      spendCore(state, 'seal');
+      state.roll.excludedRune = excludedRune;
+    }
     if (heldColumn !== null) {
       state.holdUsed = true;
       state.roll.heldColumn = heldColumn;
     }
-    if (fast) {
-      const lines = lineCount(groups);
-      const bonusGold = lines >= 2 ? Math.min(lines, 3) : 0;
-      if (!free) state.spinStreak = lines ? (state.spinStreak ?? 0) + 1 : 0;
-      const freeEarned = !free && state.spinStreak >= STREAK_TARGET;
-      state.freeSpin = freeEarned;
-      if (freeEarned) state.spinStreak = 0;
+    if (!free && !groups.length && triggerCore(state, 'credit')) state.spinCredit = 2;
+    const lines = lineCount(groups);
+    const bonusGold = fast && lines >= 2 ? Math.min(lines, 3) : 0;
+    if (fast && !free) state.spinStreak = lines ? (state.spinStreak ?? 0) + 1 : 0;
+    const streakEarned = fast && !free && state.spinStreak >= STREAK_TARGET;
+    const freeEarned = streakEarned || !free && lines >= 2 && triggerCore(state, 'reprise');
+    state.freeSpin = freeEarned;
+    if (streakEarned) state.spinStreak = 0;
+    if (fast || free || freeEarned) {
       state.gold += bonusGold;
       const benefits = { bonusGold, free, freeEarned };
       Object.assign(state.roll, benefits);
@@ -403,6 +488,41 @@
   function holdColumn(state, column) {
     if (!validColumn(column) || !canHoldColumn(state)) return false;
     state.heldColumn = state.heldColumn === column ? null : column;
+    return true;
+  }
+
+  function sealOptions(state) {
+    if (state.phase !== 'prepare' || !coreAvailable(state, 'seal') || state.waiting.length
+      || (state.excludedRune == null && state.gold < spinPrice(state))) return [];
+    return RUNES.slice();
+  }
+
+  function sealRune(state, kind) {
+    if (!sealOptions(state).includes(kind)) return false;
+    if (state.gold < spinPrice(state) && state.excludedRune !== kind) return false;
+    state.excludedRune = state.excludedRune === kind ? null : kind;
+    return true;
+  }
+
+  function pincerOptions(state) {
+    if (state.phase !== 'prepare' || !coreAvailable(state, 'pincer') || state.gold < PINCER_PRICE
+      || state.waiting.length || state.roll?.groups?.length !== 0 || state.roll.reel?.length !== 9) return [];
+    return [0, 1, 2].flatMap(row => {
+      const left = row * 3;
+      const kind = state.roll.reel[left];
+      return kind === state.roll.reel[left + 2] && RUNES.includes(kind) ? [{row, cell:left + 1, kind}] : [];
+    });
+  }
+
+  function pincer(state, row) {
+    const choice = pincerOptions(state).find(option => option.row === row);
+    if (!choice) return false;
+    const reel = state.roll.reel.slice();
+    reel[choice.cell] = choice.kind;
+    state.gold -= PINCER_PRICE;
+    state.heldColumn = null;
+    spendCore(state, 'pincer');
+    recruit(state, reel, groupsFor(reel), { pincerCell: choice.cell });
     return true;
   }
 
@@ -469,12 +589,30 @@
   function coreOffer(state) {
     if (state.phase !== 'prepare') return [];
     const slot = state.cores.length;
-    const open = slot === 0 ? state.totalSpins >= CORE_AFTER || state.wave >= 2
-      : slot === 1 ? state.wave >= 4 : state.wave >= 5;
-    return open ? CORE_TIERS[slot]?.slice() || [] : [];
+    const base = CORE_TIERS[slot];
+    const open = slot === 0 ? state.totalSpins >= CORE_AFTER || state.wave >= 2 : state.wave >= slot + 2;
+    if (!base || !open) return [];
+    const extras = CORE_EXTRAS[slot];
+    const source = { draftSeed: (state.seed ^ Math.imul(slot + 1, 0x9e3779b9)) >>> 0 };
+    const extrasIndex = 1 + Math.floor(random(source, 'draftSeed') * (extras.length - 1));
+    const shown = [extras[0], extras[extrasIndex]];
+    const offered = state.coreRefreshes?.[slot] ? extras.filter(key => !shown.includes(key)) : shown;
+    return [...offered, ...base];
   }
 
   function coreReady(state) { return coreOffer(state).length > 0; }
+
+  function canRefreshCore(state) {
+    return coreReady(state) && state.soul >= 1 && !state.coreRefreshes?.[state.cores.length];
+  }
+
+  function refreshCore(state) {
+    if (!canRefreshCore(state)) return false;
+    state.soul--;
+    (state.coreRefreshes ??= [])[state.cores.length] = true;
+    return true;
+  }
+
   function validCell(cell) { return Number.isInteger(cell) && cell >= 0 && cell < 6; }
   function canPromote(unit) { return Boolean(unit && unit.xp >= PROMOTION_XP && !unit.path); }
   function market(state) {
@@ -489,13 +627,23 @@
     return state.inventory.find(item => item.unit === unit.id)?.key ?? null;
   }
 
+  function relayApplies(state, donor, recipient, consumed) {
+    return consumed && donor.kind !== recipient.kind && coreAvailable(state, 'relay');
+  }
+
+  function donorMark(donor, choice) {
+    if (choice === true) return donor.mark ?? donor.secondMark;
+    return choice && (choice === donor.mark || choice === donor.secondMark) ? choice : null;
+  }
+
   function feedResult(state, donor, recipient, { consumed = true, inherit = false } = {}) {
     const pendant = equippedGear(state, recipient) === 'talisman';
-    const gained = experienceFrom(donor, consumed) * (pendant ? 2 : 1);
+    const gained = experienceFrom(donor, consumed) * (pendant ? 2 : 1) + Number(relayApplies(state, donor, recipient, consumed));
     let { mark, secondMark = null } = recipient;
-    if (inherit && donor.mark && donor.mark !== mark && donor.mark !== secondMark) {
-      if (pendant && mark) secondMark = donor.mark;
-      else mark = donor.mark;
+    const incoming = donorMark(donor, inherit);
+    if (incoming && incoming !== mark && incoming !== secondMark) {
+      if ((pendant || state.cores.includes('dualmark')) && mark) secondMark = incoming;
+      else mark = incoming;
     }
     return { gained, mark, secondMark };
   }
@@ -507,6 +655,7 @@
     const placed = state.army.findIndex(unit => unit?.id === action.donor);
     if (pending < 0 && placed < 0) return false;
     const donor = pending >= 0 ? state.waiting[pending] : state.army[placed];
+    if (typeof action.inherit === 'string' && !donorMark(donor, action.inherit)) return false;
     const retained = state.cores.includes('chain') && !donor.retained && random(state, 'chainSeed') < CHAIN_CHANCE;
     if (retained) donor.retained = true;
     else {
@@ -520,6 +669,7 @@
       }
     }
     const { gained, mark, secondMark } = feedResult(state, donor, target, { consumed: !retained, inherit: action.inherit });
+    if (relayApplies(state, donor, target, !retained)) spendCore(state, 'relay');
     target.xp += gained;
     target.mark = mark;
     if (secondMark) target.secondMark = secondMark;
@@ -592,9 +742,11 @@
       damage: (kind.damage + Math.min(unit.xp, 8) * .7 + (path.damage || 0) + (gear.damage || 0)) * (rare ? 1.28 : 1),
       interval: Math.max(9, kind.interval + (path.interval || 0) + (gear.interval || 0)),
       reach: kind.reach + (path.reach || 0), range: Math.max(path.range || 0, cell >= 3 ? 1 : 0),
-      slow: (kind.slow || 0) + (path.slow || 0), splash: (kind.splash || 0) + (path.splash || 0) + (fireWind ? .16 : 0),
+      slow: (kind.slow || 0) + (path.slow || 0) + (hasMark(unit, 'drag') ? .6 * TICKS : 0),
+      splash: (kind.splash || 0) + (path.splash || 0) + (fireWind ? .16 : 0),
       heavy: (path.heavy || 1) * (gear.heavy || 1), heal: path.heal || 0,
-      allyShield: gilded?.allyShield || 0, burstEvery: gilded?.burstEvery || 0,
+      allyShield: (gilded?.allyShield || 0) + (hasMark(unit, 'shelter') ? 2 : 0),
+      burstEvery: gilded?.burstEvery || 0,
       resonance: mountainWater ? '山水共鸣 · 开战护盾 +4' : fireWind ? '风火共鸣 · 溅射 +16%' : null,
     };
   }
@@ -624,6 +776,13 @@
     });
     const defenders = state.army.map((_, cell) => makeDefender(state, cell, cell * 2));
     const events = [{ type: 'start' }];
+    if (state.cores.includes('supply') && state.gold >= 8) {
+      for (const defender of defenders.slice(0, 3)) {
+        if (!defender) continue;
+        defender.shield += 3;
+        defender.maxShield += 3;
+      }
+    }
     for (const [cell, defender] of defenders.entries()) {
       if (!defender?.allyShield) continue;
       const targets = [];
@@ -636,15 +795,17 @@
       }
       if (targets.length) events.push({ type: 'ward', cell, targets });
     }
+    const formation = state.cores.includes('formation') && new Set(state.army.filter(Boolean).map(unit => unit.kind)).size >= 3;
     state.battle = { queue, next: 0, enemies: [], tick: 0, defenders, gateBefore: state.gate, defeated: 0,
-      gateShield: 0, leaks: [0, 0, 0], laneDamage: [0, 0, 0], down: 0, dealt: Array(6).fill(0) };
+      gateShield: formation ? 3 : 0, leaks: [0, 0, 0], laneDamage: [0, 0, 0], down: 0, dealt: Array(6).fill(0) };
     state.heldColumn = null;
+    state.excludedRune = null;
     state.phase = 'battle';
     state.events = events;
     return true;
   }
 
-  function surgePrice(state) { return state.fastPlay === true ? FAST_SURGE_COST : spinPrice(state) + 2; }
+  function surgePrice(state) { return state.fastPlay === true ? FAST_SURGE_COST : 5 + state.spins; }
 
   function surgeCell(state) {
     return REAR_FIRST.find(cell => !state.army[cell] && !state.battle?.defenders[cell]) ?? null;
@@ -729,6 +890,9 @@
       case 'spin': return spin(state);
       case 'nudge': return nudge(state, action.column, action.direction);
       case 'hold': return holdColumn(state, action.column);
+      case 'seal': return sealRune(state, action.kind);
+      case 'pincer': return pincer(state, action.row);
+      case 'refresh-core': return refreshCore(state);
       case 'gild': return gild(state, action.cell);
       case 'core':
         if (!coreOffer(state).includes(action.key)) return false;
@@ -790,10 +954,11 @@
     return source;
   }
 
-  function hurt(state, enemy, damage, cell) {
+  function hurt(state, enemy, damage, cell, ignoredArmor = 0) {
     if (enemy.hp <= 0) return;
     const before = enemy.hp;
-    let incoming = Math.max(.45, damage - (enemy.armor || 0));
+    const armor = Math.max(0, (enemy.armor || 0) - ignoredArmor);
+    let incoming = Math.max(.45, damage - armor);
     const lantern = wardSource(state, enemy);
     if (lantern) {
       const amount = Math.min(lantern.wardHp, incoming * LANTERN_WARD_FRACTION);
@@ -818,10 +983,13 @@
     }
   }
 
-  function attackDamage(actor, target, fraction = 1) {
+  function attackEnemy(state, actor, target, cell, fraction = 1) {
     const opening = hasMark(actor, 'line') && target.hp === target.maxHp ? 1.30 : 1;
     const heavy = target.heavy || target.boss ? actor.heavy : 1;
-    return actor.damage * fraction * opening * heavy;
+    const execution = hasMark(actor, 'execute') && target.hp <= target.maxHp * .4 ? 1.30 : 1;
+    const slowed = hasMark(actor, 'fray') && target.slowUntil > state.battle.tick ? 1.25 : 1;
+    const ignoredArmor = hasMark(actor, 'chisel') ? 1.6 : 0;
+    hurt(state, target, actor.damage * fraction * opening * heavy * execution * slowed, cell, ignoredArmor);
   }
 
   function neighborsAt(enemies, target, reach) {
@@ -843,9 +1011,9 @@
     const extra = burst ? nearby.filter(enemy => !regular.includes(enemy)).slice(0, 4 - regular.length) : [];
     for (const [index, enemy] of regular.entries()) {
       const curl = index === 0 && hasMark(actor, 'curl') ? .19 : 0;
-      hurt(state, enemy, attackDamage(actor, enemy, actor.splash + curl + (burst ? .5 : 0)), cell);
+      attackEnemy(state, actor, enemy, cell, actor.splash + curl + (burst ? .5 : 0));
     }
-    for (const enemy of extra) hurt(state, enemy, attackDamage(actor, enemy, .5), cell);
+    for (const enemy of extra) attackEnemy(state, actor, enemy, cell, .5);
     return [...regular, ...extra].map(hitPosition);
   }
 
@@ -868,13 +1036,14 @@
       const hit = hits.find(contact => contact.id === enemy.id);
       if (hit) hit.gear = gear;
       else hits.push({ ...hitPosition(enemy), gear });
-      hurt(state, enemy, attackDamage(actor, enemy, ratio), attack.cell);
+      attackEnemy(state, actor, enemy, attack.cell, ratio);
     }
   }
 
   function healAllies(state, actor, cell) {
     const vessel = actor.gear === 'sash' && (actor.heal || actor.attacks % 3 === 0);
-    const healing = actor.heal + (vessel ? 1.7 : 0);
+    const stitch = hasMark(actor, 'mend') && actor.attacks % 3 === 0 ? 2 : 0;
+    const healing = actor.heal + stitch + (vessel ? 1.7 : 0);
     if (!healing) return;
     const { defenders } = state.battle;
     let to = -1;
@@ -979,11 +1148,18 @@
         attack.burst = true;
         state.events.push({ type: 'burst', cell: i, ...enemyPosition(target) });
       }
-      hurt(state, target, attackDamage(actor, target, attack.gear === 'inkstone' ? 1.25 : 1), i);
+      const defeated = state.battle.defeated;
+      let strength = attack.gear === 'inkstone' ? 1.25 : 1;
+      if (hasMark(actor, 'focus')) {
+        if (actor.focusId === target.id) strength *= 1.2;
+        actor.focusId = target.id;
+      }
+      attackEnemy(state, actor, target, i, strength);
       target.slowUntil = Math.max(target.slowUntil, tick + actor.slow);
       const hits = actor.splash || hasMark(actor, 'curl') || burst ? splashFrom(state, actor, target, i, burst) : [];
       if (actor.gear) strikeGear(state, actor, target, attack, hits);
       if (hits.length) attack.hits = hits;
+      if (hasMark(actor, 'momentum') && state.battle.defeated > defeated) actor.attackAt -= .2 * TICKS;
       healAllies(state, actor, i);
     }
   }
@@ -1019,7 +1195,11 @@
       if (blocking) {
         if (enemy.strikeAt <= tick) {
           enemy.strikeAt = tick + (enemy.heavy ? 28 : 23);
-          const damage = Math.max(.65, enemy.damage - blocking.armor);
+          let damage = Math.max(.65, enemy.damage - blocking.armor);
+          if (hasMark(blocking, 'veil') && !blocking.veilSpent) {
+            blocking.veilSpent = true;
+            damage *= .35;
+          }
           const absorbed = Math.min(blocking.shield, damage);
           const before = blocking.hp;
           blocking.shield -= absorbed;
@@ -1099,7 +1279,8 @@
       return;
     }
     const reward = 7 + state.wave + (state.relic === 'chest' ? 3 : 0) + (state.fastPlay === true ? FAST_CLEAR_BONUS : 0);
-    const healed = state.relic === 'lamp' && state.gate < MAX_GATE ? 1 : 0;
+    const quietCamp = state.cores.includes('mend') && state.battle.leaks.every(leaks => !leaks);
+    const healed = Math.min(MAX_GATE - state.gate, Number(state.relic === 'lamp') + (quietCamp ? 2 : 0));
     state.gold += reward;
     state.gate += healed;
     recordWave(state, reward, healed);
@@ -1108,6 +1289,10 @@
     state.nudgeUsed = false;
     state.heldColumn = null;
     state.holdUsed = false;
+    state.excludedRune = null;
+    state.spinCredit = 0;
+    state.coreSpent = [];
+    state.waveKinds = [];
     state.surgeUsed = false;
     state.laststandUsed = false;
     state.soulFed = false;
@@ -1118,11 +1303,11 @@
     if (state.phase === 'reward') state.events.push({ type: 'reward' });
   }
 
-  globalThis.InkPassRules = { TICKS, MAX_GATE, START_GOLD, CORE_AFTER, MID_WAVE, PROMOTION_XP, REROLL_COST,
+  globalThis.InkPassRules = { TICKS, MAX_GATE, START_GOLD, CORE_AFTER, MID_WAVE, PROMOTION_XP, REROLL_COST, PINCER_PRICE,
     SOUL_CAP, STREAK_TARGET, SURGE_GUARD_CAP, KINDS, MARKS, CORES, GILDED, GEAR, RELICS, ENEMIES, WAVES, CHAPTERS,
     chapterFor, waveFor, pathLane, fieldDepth, wardSource, CROSSING_START, CROSSING_END,
     DIFFICULTY_PRESETS, DIFFICULTY_LIMITS, normalizeDifficulty, createGame, groupsFor, nearMisses, runeWeights,
-    market, spinPrice, canNudge, nudgePrice, nudgePreview, canHoldColumn,
-    coreOffer, coreReady, canPromote, experienceFrom, feedResult, canGild, surgeAvailable, canSurge, surgePrice, surgeCell,
+    market, spinPrice, canNudge, nudgePrice, nudgePreview, canHoldColumn, sealOptions, pincerOptions,
+    coreOffer, coreReady, canRefreshCore, canPromote, experienceFrom, feedResult, canGild, surgeAvailable, canSurge, surgePrice, surgeCell,
     combatProfile, dispatch, advance };
 })();

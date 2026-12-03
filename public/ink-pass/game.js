@@ -372,16 +372,60 @@
   }
 
   function showCoreChoices() {
-    const choices = el('div', 'sheet-options');
-    for (const key of rules.coreOffer(state)) {
+    const offered = rules.coreOffer(state);
+    const choices = el('div', 'sheet-options stratagem-choices');
+    for (const key of offered) {
       const core = CORES[key];
       choices.append(card('core-' + key, core.name, core.detail, () => {
         if (apply({ type: 'core', key })) closeSheet();
       }));
     }
+    const toolbar = el('div', 'stratagem-tools');
+    if (offered.length && !state.coreRefreshes?.[state.cores.length]) {
+      const refresh = button('refresh-core', undefined, () => {
+        if (!apply({ type: 'refresh-core' })) return;
+        showCoreChoices();
+        $('core-' + rules.coreOffer(state)[0])?.focus({ preventScroll:true });
+      }, { className:'small-button refresh-core', disabled:!rules.canRefreshCore(state) });
+      refresh.append(el('span', '', '换两张'), metric('drop', 1, '消耗 1 点墨魂'));
+      describe(refresh, '换两张军略，消耗 1 点墨魂');
+      toolbar.append(refresh);
+    }
+    toolbar.append(button('show-rune-bag', '符袋', showRuneBag, {className:'small-button'}),
+      button('show-inscriptions', '刻印册', showInscriptions, {className:'small-button'}));
     const active = state.cores.map(key => sectionNote(CORES[key].name, [CORES[key].detail]));
-    openSheet('core', choices.childElementCount ? '选择军略' : '已装备军略',
-      [el('p', '', '军略 ' + state.cores.length + '/3'), ...(choices.childElementCount ? [choices] : []), ...active]);
+    const summary = el('p', '', '军略 ' + state.cores.length + '/3');
+    openSheet('core', offered.length ? '选择军略' : '已装备军略',
+      [summary, toolbar, ...(offered.length ? [choices] : []), ...active]);
+  }
+
+  function showRuneBag() {
+    const weights = rules.runeWeights(state, state.excludedRune ?? null);
+    const sum = Object.values(weights).reduce((total, weight) => total + weight, 0);
+    const list = el('div', 'rune-bag');
+    for (const [kind, weight] of Object.entries(weights)) {
+      const row = el('div', 'rune-bag-line');
+      const chance = weight / sum;
+      const bar = el('progress', 'rune-bag-chance');
+      bar.max = 1;
+      bar.value = chance;
+      bar.setAttribute('aria-label', KINDS[kind].glyph + '符落符概率');
+      row.append(el('strong', '', KINDS[kind].glyph), bar, el('span', '', (chance * 100).toFixed(1) + '%'));
+      list.append(row);
+    }
+    openSheet('rune-bag', '下一转符袋', [el('p', '', '每个新落符格的基础概率。留列会保留现有符纹。'), list,
+      button('core-back', '返回军略', showCoreChoices, {className:'small-button'})]);
+  }
+
+  function showInscriptions() {
+    const list = el('div', 'inscription-list');
+    for (const mark of Object.values(MARKS)) {
+      const row = el('div', 'inscription-entry');
+      row.append(el('strong', '', mark.name), el('span', '', mark.detail));
+      list.append(row);
+    }
+    openSheet('inscriptions', '刻印册', [el('p', '', '招募时获得，吞噬时可以选择继承。'), list,
+      button('core-back', '返回军略', showCoreChoices, {className:'small-button'})]);
   }
 
   function showSoul() {
@@ -878,8 +922,11 @@
   function renderFeedPreview(donor, cell) {
     const recipient = unitAt(cell);
     const gains = feedOutcomes(donor, recipient);
-    const inherited = feedOutcomes(donor, recipient, true);
-    const transfer = inheritedMark(gains.consumed, inherited.consumed);
+    const transfers = [...new Set([donor.mark, donor.secondMark].filter(Boolean))].flatMap(inherit => {
+      const outcomes = feedOutcomes(donor, recipient, inherit);
+      const transfer = inheritedMark(gains.consumed, outcomes.consumed);
+      return transfer ? [{inherit, outcomes, transfer}] : [];
+    });
     const nextXp = recipient.xp + gains.consumed.gained;
     const safeXp = recipient.xp + gains.retained.gained;
     const unlocks = !recipient.path && recipient.xp < PROMOTION_XP && nextXp >= PROMOTION_XP;
@@ -900,7 +947,8 @@
     const portraits = el('div', 'training-pair');
     portraits.append(unitPortrait(donor), el('span', 'training-arrow', '→'), unitPortrait(recipient));
     const result = el('div', 'training-result');
-    result.append(el('p', 'detail', nameOf(donor) + (donor.mark ? ' · ' + MARKS[donor.mark].name : '')),
+    const marks = [donor.mark, donor.secondMark].filter(Boolean).map(mark => MARKS[mark].name);
+    result.append(el('p', 'detail', [nameOf(donor), ...marks].join(' · ')),
       el('p', 'feed-progress', '经验 ' + recipient.xp + ' → ' + valueRange(safeXp, nextXp) + promotion),
       trainingPips({ ...recipient, xp: safeXp }));
     training.append(portraits, result);
@@ -911,17 +959,16 @@
       block.append(el('p', 'detail', text));
     }
     const options = el('div', 'choice-grid');
-    for (const inherit of transfer ? [false, true] : [false]) {
-      const outcomes = inherit ? inherited : gains;
+    for (const [index, { inherit, outcomes, transfer }] of [{inherit:false,outcomes:gains}, ...transfers].entries()) {
       const { mark, secondMark } = outcomes.consumed;
       const after = rules.combatProfile(state, cell, { ...recipient, xp: nextXp, mark, secondMark });
       const retained = safeXp === nextXp ? after : rules.combatProfile(state, cell, {
         ...recipient, xp: safeXp, mark: outcomes.retained.mark, secondMark: outcomes.retained.secondMark,
       });
-      const title = !transfer ? '确认吞噬' : inherit ? '吞噬并继承' + transfer
+      const title = !transfers.length ? '确认吞噬' : inherit ? '吞噬并继承' + transfer
         : (mark ? '吞噬并保留' + MARKS[mark].name : '只吞噬取经验');
       const life = '生命 ' + before.hp + ' → ' + valueRange(retained.hp, after.hp);
-      const id = !transfer ? 'confirm-feed' : inherit ? 'feed-transfer' : 'feed-keep';
+      const id = !transfers.length ? 'confirm-feed' : ['feed-keep', 'feed-transfer', 'feed-transfer-secondary'][index];
       const option = card(id, title, life, () => apply({ type: 'feed', donor: donor.id, cell, inherit }));
       option.append(el('span', '', '攻击 ' + damageText(before.damage) + ' → ' + valueRange(damageText(retained.damage), damageText(after.damage))));
       for (const line of markDetails(outcomes.consumed)) option.append(el('span', 'mark-effect', line));
@@ -1198,6 +1245,7 @@
       else if (state.wave === 1 && !state.totalSpins) hint = state.fastPlay === true
         ? '首转必成线，拖动守军可换位。' : '点转符招兵，已上阵的守军可拖动换位。';
       else if (mode === 'reel' && state.heldColumn != null) hint = '点转符保留选中的列，再点同一列可取消。';
+      else if (mode === 'reel' && state.excludedRune) hint = '下一转的新落符会跳过' + KINDS[state.excludedRune].glyph + '符。';
       else if (rules.canNudge(state)) hint = '看准了就把这一列向上或向下拨一格。';
       else if (state.gold < rules.spinPrice(state)) hint = '可以迎敌，剩余金币会留到下一波。';
       else hint = '每波越转越贵，可以留钱给下一波。';
@@ -1399,6 +1447,7 @@
       switch (event.type) {
         case 'spin':
         case 'nudge':
+        case 'pincer':
         case 'surge':
           if (event.count) {
             field.record([{ type: 'recruit', count: event.count, colorful: event.colorful }], clock, battle);
@@ -1533,15 +1582,17 @@
     switch (intent.type) {
       case 'spin':
       case 'nudge':
+      case 'pincer':
       case 'surge':
         mode = 'reel';
         selection = null;
         rolling = true;
         rollMotion = { type: intent.type, previousReel, previousGuard: intent.type === 'surge' ? previousGuard : undefined,
           previousEnemies, column: intent.column, direction: intent.direction, hideCell: state.events[0]?.cell };
-        sound.cue(intent.type === 'nudge' ? 'nudge' : intent.type === 'surge' ? 'surge' : 'reel-start');
+        sound.cue(intent.type === 'nudge' || intent.type === 'pincer' ? 'nudge' : intent.type === 'surge' ? 'surge' : 'reel-start');
         break;
       case 'hold':
+      case 'seal':
         mode = 'reel';
         sound.cue('hold-column');
         break;
@@ -1596,6 +1647,10 @@
         if (state.waiting.length && mode === 'reel') selectArrival(state.waiting.find(unit => unit.id === selection));
         notice = CORES[intent.key].name + '已生效。';
         break;
+      case 'refresh-core':
+        if (state.waiting.length && mode === 'reel') selectArrival(state.waiting.find(unit => unit.id === selection));
+        sound.cue('hold-column');
+        break;
       case 'fight':
         clearSelection();
         clearTimeout(beatTimer);
@@ -1608,6 +1663,7 @@
     render();
     if (intent.type === 'buy') $('item-' + intent.key)?.focus();
     if (intent.type === 'hold') $('hold-' + intent.column)?.focus({ preventScroll: true });
+    if (intent.type === 'seal') $('seal-' + intent.kind)?.focus({ preventScroll: true });
     if (rolling) reelView.play();
     return true;
   }
@@ -1835,6 +1891,7 @@
         cores: state.cores, relic: state.relic, inventory: state.inventory, scarlets: state.scarlets, fed: state.fed,
         soul: state.soul, gilded: state.gilded, nudgeUsed: state.nudgeUsed, surgeUsed: state.surgeUsed,
         heldColumn: state.heldColumn ?? null, holdUsed: state.holdUsed === true,
+        excludedRune: state.excludedRune ?? null, coreSpent: state.coreSpent ?? [], coreRefreshes: state.coreRefreshes ?? [],
         gateShield: state.battle?.gateShield ?? 0, rolling,
         defeated: state.defeated, totalSpins: state.totalSpins, nextPrice: rules.spinPrice(state), seed: state.seed,
         boostedRolls: state.boostedRolls === true, fastPlay: state.fastPlay === true, difficulty: state.difficulty,

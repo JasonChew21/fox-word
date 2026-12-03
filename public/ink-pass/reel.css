@@ -489,6 +489,56 @@
 .ink-reel-hold-sure { font-size: .74em; color: #94613c; }
 .ink-reel-hold-choice[aria-pressed="true"] .ink-reel-hold-sure { color: #f6d29d; }
 
+.ink-reel-strategies {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ink-reel-column-gap);
+  padding-block-start: .6cqw;
+  border-top: 1px solid #84654941;
+}
+.ink-reel-seal .ink-reel-hold-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ink-reel-seal-choice { padding-inline: 0; color: #5d4632; }
+.ink-reel-seal-choice[data-kind="water"] { color: #3e5e72; }
+.ink-reel-seal-choice[data-kind="wind"] { color: #3e654c; }
+.ink-reel-seal-choice[data-kind="fire"] { color: #8f3e2e; }
+.ink-reel-seal-choice[aria-pressed="true"] {
+  color: #fbe9ce;
+  background: #7f3e31;
+  border-color: #693125;
+  box-shadow: inset 0 0 0 1px #dfa77884;
+  text-decoration: line-through;
+}
+.ink-reel-sealed-result { color: #923f31; }
+.ink-reel-core-bonus { color: #4c6350; }
+.ink-reel-pincer-price { display: inline-flex; align-items: center; gap: .26em; }
+.ink-reel-pincer-choice { background: #e8e4cb; color: #3d5c48; border-color: #7382677a; }
+.ink-reel-pincer-choice > span { font-size: .77em; opacity: .85; }
+.ink-rune.ink-rune-pincer-edge { outline: 1px solid #edcf8c; outline-offset: -3px; }
+.ink-rune.ink-rune-pincer-center { outline: 1px dashed #d4dba0; outline-offset: -3px; }
+.ink-pincer-wing {
+  align-self: center;
+  justify-self: center;
+  width: 62%;
+  height: 2.5px;
+  border-radius: 65% 12% 62% 17%;
+  background: linear-gradient(90deg, #c8883c30, #eee0a2, #fff1cd);
+  box-shadow: 0 0 5px #df9c5285;
+  animation: ink-pincer-close .21s cubic-bezier(.56,.05,.78,.85) both;
+}
+.ink-pincer-wing-left { --pincer-shift: var(--ink-reel-step); }
+.ink-pincer-wing-right { --pincer-shift: calc(0px - var(--ink-reel-step)); }
+@keyframes ink-pincer-close {
+  from { opacity: .36; transform: scaleX(.7); }
+  68% { opacity: 1; }
+  to { opacity: .15; transform: translateX(var(--pincer-shift)) scaleX(.45); }
+}
+.ink-rune-pincer-reveal .ink-rune-glyph { animation: ink-pincer-reveal .24s ease-out both; }
+@keyframes ink-pincer-reveal {
+  from { color: #fff4cf; transform: scale(1.2); }
+  to { transform: scale(1); }
+}
+
 .ink-reel-meta {
   display: flex;
   flex-wrap: wrap;
