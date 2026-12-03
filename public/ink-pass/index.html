@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <base href="/ink-pass/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#e9deca">
+  <meta name="description" content="转符招兵，排阵应敌，从雾渡一路守到回风峡。">
+  <title>墨阵守关</title>
+  <link rel="stylesheet" href="game.css">
+  <link rel="stylesheet" href="icons.css">
+  <link rel="stylesheet" href="reel.css">
+  <link rel="preload" href="assets/pass.webp" as="image">
+  <script defer src="rules.js"></script>
+  <script defer src="sound.js"></script>
+  <script defer src="field.js"></script>
+  <script defer src="reel.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <main id="game" class="game" aria-label="墨阵守关">
+    <section id="field" class="field" aria-label="守关战场">
+      <img class="landscape" src="assets/pass.webp" alt="">
+      <img class="terrain" src="assets/pass.webp" alt="">
+      <div class="terrain-haze" aria-hidden="true"></div>
+      <canvas id="stage" width="720" height="1280" aria-hidden="true"></canvas>
+      <header class="head">
+        <div class="wave-meter">
+          <h1 id="chapter-title">雾渡</h1>
+          <p id="wave" class="wave"></p>
+          <div id="wave-track" class="wave-track" aria-hidden="true"></div>
+        </div>
+        <div class="utility">
+          <button id="speed" type="button" aria-label="战斗速度 1 倍" title="战斗速度 1 倍">1×</button>
+          <button id="sound" type="button" aria-pressed="false" aria-label="开启声音" title="开启声音"><span class="ui-icon icon-sound is-muted" aria-hidden="true"></span></button>
+          <button id="pause" type="button" aria-label="暂停" title="暂停"><span class="ui-icon icon-pause" aria-hidden="true"></span></button>
+          <button id="last-report" type="button" aria-label="上一波战报" title="上一波战报" hidden><span class="ui-icon icon-note" aria-hidden="true"></span></button>
+        </div>
+        <div class="gate" title="关门耐久"><span class="ui-icon icon-gate" aria-hidden="true"></span><progress id="gate" value="12" max="12" aria-label="关门耐久"></progress><b id="gate-value">12</b></div>
+      </header>
+      <section id="intel" class="intel" aria-label="敌情预览">
+        <p id="threat" class="ui-sr-only"></p>
+        <div id="lane-preview" class="lane-preview"></div>
+      </section>
+      <div id="slots" class="slots" aria-label="两排三路阵位"></div>
+      <div id="battle-warnings" class="battle-warnings" hidden></div>
+      <div id="beat" class="beat" role="status"></div>
+    </section>
+    <section id="work" class="work" aria-label="备战">
+      <div class="work-head">
+        <nav class="tabs" aria-label="备战操作">
+          <button id="tab-reel" type="button" aria-label="符盘" title="符盘"><span class="ui-icon icon-dice" aria-hidden="true"></span>符盘</button>
+          <button id="tab-army" type="button" aria-label="守军" title="守军"><span class="ui-icon icon-army" aria-hidden="true"></span>守军<span id="count" aria-hidden="true"></span></button>
+          <button id="tab-gear" type="button" aria-label="军备" title="军备"><span class="ui-icon icon-kit" aria-hidden="true"></span>军备</button>
+        </nav>
+        <div class="resources">
+          <button id="soul" class="soul" type="button" aria-label="查看墨魂点化" title="查看墨魂点化"></button>
+          <output id="gold" class="gold"></output>
+        </div>
+      </div>
+      <div id="panel" class="panel"></div>
+      <div id="arrival-tray" aria-label="待安排的新兵" hidden></div>
+      <p id="hint" class="hint" role="status" aria-live="polite"></p>
+      <div id="work-command" class="work-command">
+        <button id="fight" class="primary" type="button" aria-label="迎敌" title="迎敌"><span class="ui-icon icon-flag" aria-hidden="true"></span><span>迎敌</span></button>
+      </div>
+    </section>
+    <section id="ending" class="ending" role="dialog" aria-modal="true" aria-labelledby="end-title" hidden>
+      <div class="end-paper">
+        <span id="end-seal" class="end-seal" aria-hidden="true"></span>
+        <h2 id="end-title"></h2>
+        <p id="end-note"></p>
+        <dl class="end-metrics">
+          <div><dt title="击退"><span class="ui-icon icon-strike" aria-hidden="true"></span><span class="ui-sr-only">击退</span></dt><dd id="end-defeated"></dd></div>
+          <div><dt title="吞噬"><span class="ui-icon icon-drop" aria-hidden="true"></span><span class="ui-sr-only">吞噬</span></dt><dd id="end-fed"></dd></div>
+          <div><dt title="朱印"><span class="ui-icon icon-rare" aria-hidden="true"></span><span class="ui-sr-only">朱印</span></dt><dd id="end-rare"></dd></div>
+          <div><dt title="重彩"><span class="ui-icon icon-gild" aria-hidden="true"></span><span class="ui-sr-only">重彩</span></dt><dd id="end-gilded"></dd></div>
+        </dl>
+        <div id="end-insight" class="end-insight"></div>
+        <button id="next-stage" class="primary" type="button" hidden></button>
+        <button id="again" class="primary" type="button">再守一局</button>
+        <div class="end-actions">
+          <button id="same-seed" class="small-button" type="button">同盘再试</button>
+          <button id="debrief" class="small-button" type="button">查看战报</button>
+          <button id="end-home" class="small-button" type="button">回到封面</button>
+        </div>
+      </div>
+    </section>
+    <section id="cover" class="cover" aria-label="墨阵守关开场">
+      <img id="cover-landscape" src="assets/pass.webp" alt="">
+      <div class="cover-content">
+        <div class="cover-brand">墨阵守关</div>
+        <h2 id="cover-title">雾渡</h2>
+      </div>
+      <div class="cover-menu">
+        <p id="saved-run" hidden></p>
+        <button id="resume-run" class="primary" type="button" hidden>继续守关</button>
+        <button id="start" class="primary" type="button">进入雾渡</button>
+        <div class="cover-tools">
+          <button id="chapters" class="quiet-button chapter-tool" type="button"><span class="ui-icon icon-flag" aria-hidden="true"></span>关卡</button>
+          <button id="difficulty" class="quiet-button" type="button" aria-label="难度设置" title="难度设置"><span class="ui-icon icon-settings" aria-hidden="true"></span></button>
+          <button id="cover-help" class="quiet-button" type="button" aria-label="守关说明" title="守关说明"><span class="ui-icon icon-info" aria-hidden="true"></span></button>
+        </div>
+      </div>
+    </section>
+    <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
+      <div class="sheet-body">
+        <header class="sheet-head">
+          <h2 id="sheet-title"></h2>
+          <button id="sheet-close" class="quiet-button" type="button">关闭</button>
+        </header>
+        <div id="sheet-content" class="sheet-content"></div>
+      </div>
+    </dialog>
+  </main>
+</body>
+</html>

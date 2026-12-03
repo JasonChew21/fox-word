@@ -1,0 +1,1005 @@
+(function () {
+  'use strict';
+
+  const TICKS = 30;
+  const MAX_GATE = 12;
+  const START_GOLD = 14;
+  const FAST_SPIN_CAP = 5;
+  const STREAK_TARGET = 3;
+  const FAST_CLEAR_BONUS = 4;
+  const CORE_AFTER = 3;
+  const MID_WAVE = 3;
+  const PROMOTION_XP = 2;
+  const REROLL_COST = 2;
+  const SOUL_CAP = 5;
+  const GILD_CHANCE = .10;
+  const BOOSTED_GILD_CHANCE = .26;
+  const CHAIN_CHANCE = .40;
+  const SURGE_WAVE = 5;
+  const FAST_SURGE_WAVE = 2;
+  const FAST_SURGE_COST = 4;
+  const SURGE_GUARD_CAP = 8;
+  const CROSSING_START = .29;
+  const CROSSING_END = .49;
+  const DIFFICULTY_PRESETS = Object.freeze({
+    easy: Object.freeze({ hp: 75, damage: 75, gold: 28, assist: 85 }),
+    fast: Object.freeze({ hp: 100, damage: 100, gold: 22, assist: 66 }),
+    hard: Object.freeze({ hp: 140, damage: 135, gold: 16, assist: 38 }),
+  });
+  const DIFFICULTY_LIMITS = Object.freeze({
+    hp: Object.freeze({ min: 50, max: 175, step: 5 }),
+    damage: Object.freeze({ min: 50, max: 175, step: 5 }),
+    gold: Object.freeze({ min: 8, max: 36, step: 1 }),
+    assist: Object.freeze({ min: 0, max: 100, step: 1 }),
+  });
+  const REAR_FIRST = [3, 4, 5, 0, 1, 2];
+  const PAYLINES = [
+    { cells: [0, 1, 2], mark: 'line' }, { cells: [3, 4, 5], mark: 'line' }, { cells: [6, 7, 8], mark: 'line' },
+    { cells: [0, 3, 6], mark: 'guard' }, { cells: [1, 4, 7], mark: 'guard' }, { cells: [2, 5, 8], mark: 'guard' },
+    { cells: [0, 4, 8], mark: 'curl' }, { cells: [2, 4, 6], mark: 'curl' },
+  ];
+  const MARKS = {
+    line: { name: '直锋', detail: '对满血敌人增伤 30%。' },
+    curl: { name: '回锋', detail: '触发一次邻近溅射，或给第一名溅射目标附加 19% 攻击伤害。' },
+    guard: { name: '藏锋', detail: '生命上限 +4。' },
+  };
+  const KINDS = {
+    mountain: { name: '岩卫', glyph: '山', role: '拦截', sprite: 0, hp: 17, damage: 3.6, interval: 26, reach: .43, paths: {
+      bastion: { name: '镇关', detail: '生命增加，承受攻击更少。', hp: 9, armor: 1.5 },
+      shove: { name: '崩崖', detail: '提前迎击，重击能减速。', damage: 1.9, reach: -.10, slow: 21 },
+    } },
+    wind: { name: '风弦', glyph: '风', role: '远射', sprite: 1, hp: 8, damage: 2.75, interval: 15, reach: .075, paths: {
+      pierce: { name: '穿云', detail: '箭矢能追击邻近目标，射程提前。', splash: .60, reach: -.025 },
+      patrol: { name: '巡山', detail: '前排也能支援邻路，射速加快。', range: 1, interval: -3 },
+    } },
+    water: { name: '水祝', glyph: '水', role: '迟滞', sprite: 2, hp: 12, damage: 2.35, interval: 17, reach: .12, slow: 17, paths: {
+      spring: { name: '回泉', detail: '攻击时恢复附近一名友军的生命。', heal: 2.3 },
+      frost: { name: '凝溪', detail: '减速更久，伤害提高。', slow: 22, damage: 1.65 },
+    } },
+    fire: { name: '焰师', glyph: '火', role: '溅射', sprite: 3, hp: 10, damage: 3.9, interval: 20, reach: .18, splash: .26, paths: {
+      spread: { name: '漫焰', detail: '墨焰波及更多敌人，溅射加重。', splash: .24 },
+      siege: { name: '焚垒', detail: '对重敌和首领造成额外伤害。', heavy: 1.8, damage: .6 },
+    } },
+  };
+  const RUNES = Object.keys(KINDS);
+  const CORES = {
+    echo: { name: '随笔', detail: '随培养最深的守军调整符盘，让同类符更常出现。' },
+    refund: { name: '回墨', detail: '准备阶段付费整盘转符未连线时返还 1 金。' },
+    edge: { name: '砺锋', detail: '拨列连线招募的守军自带 1 点经验。' },
+    breeze: { name: '借风', detail: '拨列新落的风符可借形，补成一道符线。' },
+    chain: { name: '续契', detail: '献祭时有 40% 机会保留祭兵，每名祭兵至多保留一次。' },
+    laststand: { name: '背水', detail: '关门耐久至多 6 时，本波准备阶段的首次连线加送一名同类普通守军。' },
+    alchemist: { name: '炼墨', detail: '整盘转符未连线时额外获得 1 点墨魂。' },
+    still: { name: '定盘', detail: '拨列少花 1 金。' },
+    anchor: { name: '留列', detail: '每波可留一次。看完盘面选一列，下一次整盘转符只转其余两列。' },
+  };
+  const CORE_TIERS = [
+    ['echo', 'refund', 'edge'], ['breeze', 'chain', 'laststand'], ['alchemist', 'still', 'anchor'],
+  ];
+  const GILDED = {
+    mountain: { name: '鎏金岩卫', detail: '额外获得 5 点生命，开战时为相邻友军各加 3 点护盾。', hp: 5, allyShield: 3 },
+    fire: { name: '鎏金焰师', detail: '每第五次攻击引发一次更广的爆焰，额外打击附近敌人。', burstEvery: 5 },
+  };
+  const GEAR = {
+    stone: { name: '玄铁重盾', icon: 'gate', detail: '承伤时反震近敌，关门得 2 点护盾。约每秒触发一次。',
+      cost: 4, hp: 9, armor: 1.5 },
+    bell: { name: '落翎弓', icon: 'strike', detail: '攻速加快，每第三击向主目标身边再打出两道追击。',
+      cost: 4, interval: -6 },
+    inkstone: { name: '朱砂砚', icon: 'blaze', detail: '攻击留下余烬，2 秒内再次命中会引爆附近敌军。',
+      cost: 5, damage: 2.8 },
+    sash: { name: '洛水玉瓶', icon: 'drop', detail: '每第三击治一人，余量化成护盾。回泉的每次治疗都触发。',
+      cost: 4, shield: 8 },
+    talisman: { name: '阴阳佩', icon: 'seal', detail: '吞噬经验翻倍，可兼修两枚刻印，对重敌额外增伤。',
+      cost: 5, heavy: 1.35 },
+  };
+  const RELICS = {
+    banner: { name: '山口旗', detail: '每一名守军的生命上限增加 4。' },
+    chest: { name: '积墨匣', detail: '立即获得 3 金，守住第四、第五波时各再获得 3 金。' },
+    lamp: { name: '照关灯', detail: '立即修复 4 点关门耐久，守住第四、第五波时各再修复 1 点。' },
+  };
+  const ENEMIES = {
+    scout: { name: '游墨', hp: 7, hit: 2, size: 34, speed: .158, damage: 1.8 },
+    shade: { name: '潜影', hp: 9, hit: 2, size: 37, speed: .178, damage: 2.8, flank: true },
+    heavy: { name: '沉墨', hp: 19, hit: 3, size: 46, speed: .128, damage: 4.2, heavy: true },
+    elite: { name: '披砚兽', hp: 44, hit: 4, size: 59, speed: .122, damage: 5.4, armor: 2.1, heavy: true, elite: true },
+    swarm: { name: '墨螟', hp: 8, hit: 1, size: 26, speed: .198, damage: 1.6 },
+    boss: { name: '伏潮墨兽', hp: 152, hit: MAX_GATE, size: 76, speed: .115, damage: 7.2,
+      armor: 2, heavy: true, boss: true },
+    raider: { name: '折锋客', hp: 9, hit: 2, size: 41, speed: .175, damage: 2.4 },
+    gorgeBoss: { name: '断崖石魁', hp: 164, hit: MAX_GATE, size: 83, speed: .115, damage: 7.5,
+      armor: 2.2, heavy: true, boss: true },
+  };
+  const WAVES = [
+    { name: '山门试锋', threat: '游墨先探中路，随后试探两翼', tactic: '让中后排的风弦照顾左右两路。',
+      spacing: .70, hpBonus: 0, order: [[1,'scout'],[1,'scout'],[0,'scout'],[2,'scout'],[1,'scout'],[2,'scout']] },
+    { name: '长雾绕关', threat: '潜影沿右路绕开前排', tactic: '让右后排接住潜影，中后排可以协助输出。',
+      spacing: .55, hpBonus: 2, order: [[2,'shade'],[1,'scout'],[0,'scout'],[2,'shade'],[1,'scout'],[2,'shade'],[0,'scout'],[1,'scout']] },
+    { name: '披砚渡峡', threat: '左路披砚兽带甲，右路潜影策应', tactic: '用高伤害应对左路护甲，可搭配水祝减速，或让阴阳佩增伤。',
+      spacing: .48, hpBonus: 4, order: [[0,'elite'],[1,'scout'],[2,'shade'],[0,'scout'],[2,'shade'],[0,'heavy'],[1,'scout'],[2,'scout'],[0,'scout']] },
+    { name: '百螟过滩', threat: '大批墨螟紧贴队伍穿过三路', tactic: '把焰师放到后排，溅射前进中的墨螟群。', spacing: .32, hpBonus: 2,
+      order: [[1,'swarm'],[0,'swarm'],[1,'swarm'],[2,'swarm'],[0,'swarm'],[2,'swarm'],[1,'swarm'],[1,'swarm'],
+        [2,'swarm'],[0,'scout'],[1,'swarm'],[0,'swarm'],[2,'swarm'],[2,'swarm'],[0,'swarm'],[1,'swarm'],[0,'swarm']] },
+    { name: '三汊合潮', threat: '三路交替推进，左侧潜影与右侧重敌同时出现', tactic: '左后排拦潜影，右前排拖住沉墨，让后排守军交叉支援。', spacing: .39, hpBonus: 6,
+      order: [[2,'heavy'],[0,'shade'],[1,'swarm'],[2,'scout'],[0,'shade'],[1,'heavy'],[0,'swarm'],[2,'heavy'],
+        [1,'scout'],[0,'heavy'],[2,'scout'],[1,'swarm'],[0,'shade'],[2,'swarm']] },
+    { name: '伏潮叩关', threat: '伏潮墨兽直扑中路，破甲后冲锋更快', tactic: '集中主力处理首领，用硬前排和减速稳住中路，守住两侧的潜影与重敌。', spacing: .40, hpBonus: 6,
+      order: [[1,'scout'],[0,'heavy'],[2,'shade'],[1,'boss'],[2,'swarm'],[0,'scout'],[1,'swarm'],[2,'shade'],
+        [0,'heavy'],[2,'scout'],[1,'scout'],[0,'swarm'],[2,'heavy']] },
+  ];
+  const STORES = [
+    ['stone','bell','sash'], ['bell','inkstone','sash'], ['inkstone','stone','talisman'],
+    ['bell','sash','talisman'], ['inkstone','sash','stone'], ['stone','bell','inkstone','sash','talisman'],
+  ];
+  const GORGE_WAVES = [
+    { name: '索径试锋', threat: '折锋客从左入峡，转向中路', tactic: '把岩卫放在中路截住折锋客，让水祝减速。敌情数字按敌军最终到达的路线计算。',
+      spacing: .68, hpBonus: 0, order: [[0,'raider',1],[1,'scout'],[2,'scout'],[0,'raider',1],[0,'scout'],[2,'scout'],[2,'raider',1]] },
+    { name: '双索夺道', threat: '折锋客转往左路，右路潜影绕后', tactic: '补左前排，同时在右后排留一名守军。',
+      spacing: .49, hpBonus: 1, order: [[1,'raider',0],[2,'shade'],[0,'scout'],[1,'raider',0],[1,'scout'],[2,'shade'],
+        [2,'raider',1],[1,'scout'],[2,'shade'],[1,'raider',0]] },
+    { name: '夹壁沉砚', threat: '披砚兽从中路入场，折向右路，左路墨螟成群', tactic: '让单体主力守右路，再用焰师的溅射清左路。',
+      spacing: .48, hpBonus: 3, order: [[0,'swarm'],[1,'elite',2],[0,'swarm'],[0,'swarm'],[0,'raider',1],[2,'heavy'],
+        [0,'swarm'],[1,'raider',2],[1,'scout'],[0,'swarm'],[2,'scout']] },
+    { name: '回风合围', threat: '左右两侧重敌汇入中路，潜影沿左侧绕后', tactic: '中前排会连续承伤，给岩卫配盾或让水祝支援。左后排留人拦潜影。',
+      spacing: .40, hpBonus: 5, order: [[2,'heavy',1],[0,'shade'],[0,'raider',1],[2,'scout'],[0,'heavy',1],[0,'shade'],
+        [1,'swarm'],[2,'raider',1],[1,'heavy'],[2,'scout'],[0,'shade'],[2,'swarm'],[1,'raider',2]] },
+    { name: '石魁横峡', threat: '石魁从左路横穿到右路，半血后破甲冲锋', tactic: '让擅打重敌的主力覆盖右路，给左路潜影留一个后排拦截点。',
+      spacing: .42, hpBonus: 4, order: [[1,'scout'],[2,'raider',1],[0,'shade'],[0,'gorgeBoss',2],[1,'swarm'],[1,'heavy'],
+        [0,'shade'],[2,'swarm'],[0,'raider',1],[0,'scout'],[2,'raider',1],[2,'heavy'],[0,'shade'],[1,'scout']] },
+  ];
+  const CHAPTERS = [
+    { id: 'wudu', name: '雾渡', image: 'assets/pass.webp', note: '守三路，迎战伏潮墨兽。', waves: WAVES, stores: STORES,
+      starters: [[1, 'mountain'], [4, 'wind']] },
+    { id: 'gorge', name: '回风峡', image: 'assets/gorge.webp', note: '敌军会横穿峡谷，按它们的去向布阵。', waves: GORGE_WAVES,
+      stores: [['stone','inkstone','bell'], ['sash','bell','stone'], ['talisman','inkstone','sash'],
+        ['stone','sash','talisman'], ['stone','bell','inkstone','sash','talisman']],
+      starters: [[1, 'mountain'], [4, 'water']] },
+  ];
+
+  function chapterFor(state) {
+    return CHAPTERS.find(chapter => chapter.id === state.chapter) ?? CHAPTERS[0];
+  }
+
+  function waveFor(state, wave = state.wave) {
+    return chapterFor(state).waves[wave - 1];
+  }
+
+  function pathLane({ lane, origin, turnTo, progress }) {
+    if (turnTo === undefined) return lane;
+    const portion = Math.max(0, Math.min(1, (progress - CROSSING_START) / (CROSSING_END - CROSSING_START)));
+    return origin + (turnTo - origin) * portion * portion * (3 - 2 * portion);
+  }
+
+  function random(state, stream = 'randomSeed') {
+    state[stream] = (state[stream] + 0x6D2B79F5) >>> 0;
+    let n = state[stream];
+    n = Math.imul(n ^ (n >>> 15), n | 1);
+    n ^= n + Math.imul(n ^ (n >>> 7), n | 61);
+    return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
+  }
+
+  function normalizeDifficulty(options) {
+    return Object.fromEntries(Object.entries(DIFFICULTY_LIMITS).map(([key, { min, max }]) => {
+      const input = options?.[key];
+      const value = typeof input === 'string' && input.trim() ? Number(input) : input;
+      const normalized = Number.isFinite(value)
+        ? Math.min(max, Math.max(min, Math.round(value)))
+        : DIFFICULTY_PRESETS.fast[key];
+      return [key, normalized];
+    }));
+  }
+
+  function createGame(seed = 1, { boostedRolls = true, fastPlay = boostedRolls, difficulty, chapter } = {}) {
+    const stage = chapterFor({ chapter });
+    const army = Array(6).fill(null);
+    for (const [index, [cell, kind]] of stage.starters.entries()) {
+      army[cell] = { id: index + 1, kind, xp: 0, mark: null, grade: 'plain', path: null };
+    }
+    const settings = difficulty == null ? null : normalizeDifficulty(difficulty);
+    return {
+      seed: seed >>> 0, randomSeed: seed >>> 0, gradeSeed: (seed ^ 0xA5A5A5A5) >>> 0,
+      chainSeed: (seed ^ 0x9E3779B9) >>> 0, boostedRolls, assistSeed: (seed ^ 0x85EBCA6B) >>> 0,
+      chapter: stage.id, phase: 'prepare', wave: 1, gate: MAX_GATE,
+      gold: settings?.gold ?? (fastPlay === true ? DIFFICULTY_PRESETS.fast.gold : START_GOLD),
+      ...(settings ? { difficulty: settings } : {}),
+      fastPlay: fastPlay === true, spinStreak: 0, freeSpin: false,
+      army,
+      waiting: [], roll: null, spins: 0, totalSpins: 0, nextId: stage.starters.length + 1,
+      cores: [], relic: null, inventory: [], nudgeUsed: false, surgeUsed: false, laststandUsed: false,
+      heldColumn: null, holdUsed: false,
+      soul: 0, soulFed: false, events: [], battle: null, reports: [],
+      defeated: 0, raised: 0, scarlets: 0, gilded: 0, fed: 0, ticks: 0,
+    };
+  }
+
+  function groupsFor(reel) {
+    const remaining = PAYLINES.filter(({ cells }) => reel[cells[0]] && cells.every(cell => reel[cell] === reel[cells[0]]));
+    const groups = [];
+    while (remaining.length) {
+      const first = remaining.shift();
+      const lines = [first];
+      const cells = new Set(first.cells);
+      for (const line of lines) {
+        for (let i = remaining.length - 1; i >= 0; i--) {
+          if (!remaining[i].cells.some(cell => line.cells.includes(cell))) continue;
+          const [overlap] = remaining.splice(i, 1);
+          lines.push(overlap);
+          overlap.cells.forEach(cell => cells.add(cell));
+        }
+      }
+      const rare = lines.length > 1;
+      groups.push({ kind: reel[first.cells[0]], cells: [...cells].sort((a, b) => a - b), lines,
+        grade: rare ? 'scarlet' : 'plain', mark: rare ? 'guard' : first.mark });
+    }
+    return groups;
+  }
+
+  function nearMisses(reel, includeColumns = false) {
+    return PAYLINES.flatMap(({ cells }) => {
+      if (!includeColumns && cells[0] % 3 === cells[1] % 3) return [];
+      const [a, b, c] = cells.map(cell => reel[cell]);
+      if (a === b && a !== c) return [{ cells, kind: a, cell: cells[2] }];
+      if (a === c && a !== b) return [{ cells, kind: a, cell: cells[1] }];
+      if (b === c && b !== a) return [{ cells, kind: b, cell: cells[0] }];
+      return [];
+    });
+  }
+
+  function runeWeights(state) {
+    const weights = Object.fromEntries(RUNES.map(key => [key, 1]));
+    if (!state.cores.includes('echo')) return weights;
+    const lead = state.army.filter(Boolean).reduce((best, unit) => !best || unit.xp > best.xp ? unit : best, null);
+    if (lead) weights[lead.kind] += 1.25;
+    return weights;
+  }
+
+  function spinPrice(state) {
+    const price = 3 + state.spins;
+    if (state.fastPlay !== true) return price;
+    return state.freeSpin === true ? 0 : Math.min(price, FAST_SPIN_CAP);
+  }
+
+  function showRoll(state, reel, matches, { rebate = 0, rerolledColumn = null, nudgeDirection = null,
+    breezeCell = null, emergency = false } = {}) {
+    const gildChance = state.boostedRolls === true ? BOOSTED_GILD_CHANCE : GILD_CHANCE;
+    const groups = matches.map(group => {
+      if (group.grade !== 'plain' || !GILDED[group.kind] || random(state, 'gradeSeed') >= gildChance) return group;
+      return { ...group, grade: 'gilded' };
+    });
+    const gildedCells = groups.filter(group => group.grade === 'gilded').flatMap(group => group.cells).sort((a, b) => a - b);
+    state.roll = { reel, groups, rebate, rerolledColumn, nudgeDirection, breezeCell, emergency, gildedCells };
+    return groups;
+  }
+
+  function rollQuality(groups) {
+    return { rare: groups.some(group => group.grade === 'scarlet'), colorful: groups.some(group => group.grade === 'gilded') };
+  }
+
+  function lineCount(groups) {
+    return groups.reduce((total, group) => total + group.lines.length, 0);
+  }
+
+  function makeRecruit(state, { kind, mark, grade }, xp = 0) {
+    state.raised++;
+    if (grade === 'scarlet') state.scarlets++;
+    if (grade === 'gilded') state.gilded++;
+    return { id: state.nextId++, kind, mark, grade, xp, path: null };
+  }
+
+  function recruit(state, reel, matches, options) {
+    const groups = showRoll(state, reel, matches, options);
+    const nudged = state.roll.rerolledColumn !== null;
+    const xp = nudged && state.cores.includes('edge') ? 1 : 0;
+    state.waiting = groups.map(group => makeRecruit(state, group, xp));
+    if (groups.length && state.cores.includes('laststand') && state.gate <= 6 && !state.laststandUsed) {
+      state.laststandUsed = true;
+      state.waiting.push(makeRecruit(state, { kind: groups[0].kind, mark: null, grade: 'plain' }));
+    }
+    const count = state.waiting.length;
+    state.roll.recruited = count;
+    state.events = [{ type: nudged ? 'nudge' : 'spin', count, ...rollQuality(groups) }];
+  }
+
+  function addSoul(state, amount) {
+    state.soul = Math.min(SOUL_CAP, state.soul + amount);
+  }
+
+  function fullReel(state, guaranteeLine = false, heldColumn = null) {
+    const draw = runeDrawer(state);
+    const reel = Array.from({ length: 9 }, (_, cell) => cell % 3 === heldColumn ? state.roll.reel[cell] : draw());
+    let groups = groupsFor(reel);
+    const assistChance = (state.difficulty?.assist ?? DIFFICULTY_PRESETS.fast.assist) / 100;
+    if (!groups.length && ((state.boostedRolls === true && random(state, 'assistSeed') < assistChance) || guaranteeLine)) {
+      const candidates = nearMisses(reel, true).filter(({ cell }) => cell % 3 !== heldColumn);
+      if (candidates.length) {
+        const { cell, kind } = candidates[Math.floor(random(state, 'assistSeed') * candidates.length)];
+        reel[cell] = kind;
+      } else if (guaranteeLine) {
+        const anchor = heldColumn ?? PAYLINES[0].cells[0];
+        for (const cell of PAYLINES[0].cells) reel[cell] = reel[anchor];
+      }
+      groups = groupsFor(reel);
+    }
+    if (!groups.length) addSoul(state, state.cores.includes('alchemist') ? 2 : 1);
+    return { reel, groups };
+  }
+
+  function runeDrawer(state) {
+    const weights = runeWeights(state);
+    const weight = RUNES.reduce((sum, kind) => sum + weights[kind], 0);
+    return () => {
+      let value = random(state) * weight;
+      return RUNES.find(kind => (value -= weights[kind]) < 0) || RUNES.at(-1);
+    };
+  }
+
+  function spin(state) {
+    const cost = spinPrice(state);
+    if (state.waiting.length || cost > state.gold) return false;
+    const fast = state.fastPlay === true;
+    const free = fast && state.freeSpin === true;
+    const heldColumn = validColumn(state.heldColumn) && canHoldColumn(state) ? state.heldColumn : null;
+    const { reel, groups } = fullReel(state, fast && state.totalSpins === 0, heldColumn);
+    const rebate = cost > 0 && state.cores.includes('refund') && !groups.length ? 1 : 0;
+    state.gold -= cost - rebate;
+    if (!free) state.spins++;
+    state.totalSpins++;
+    state.heldColumn = null;
+    recruit(state, reel, groups, { rebate });
+    if (heldColumn !== null) {
+      state.holdUsed = true;
+      state.roll.heldColumn = heldColumn;
+    }
+    if (fast) {
+      const lines = lineCount(groups);
+      const bonusGold = lines >= 2 ? Math.min(lines, 3) : 0;
+      if (!free) state.spinStreak = lines ? (state.spinStreak ?? 0) + 1 : 0;
+      const freeEarned = !free && state.spinStreak >= STREAK_TARGET;
+      state.freeSpin = freeEarned;
+      if (freeEarned) state.spinStreak = 0;
+      state.gold += bonusGold;
+      const benefits = { bonusGold, free, freeEarned };
+      Object.assign(state.roll, benefits);
+      Object.assign(state.events[0], benefits);
+    }
+    return true;
+  }
+
+  function nudgePrice(state) { return REROLL_COST - Number(state.cores.includes('still')); }
+
+  function canHoldColumn(state) {
+    return state.phase === 'prepare' && state.cores.includes('anchor') && !state.holdUsed
+      && !state.waiting.length && state.roll?.reel?.length === 9
+      && (validColumn(state.heldColumn) || state.gold >= spinPrice(state));
+  }
+
+  function holdColumn(state, column) {
+    if (!validColumn(column) || !canHoldColumn(state)) return false;
+    state.heldColumn = state.heldColumn === column ? null : column;
+    return true;
+  }
+
+  function canNudge(state) {
+    return state.phase === 'prepare' && state.roll?.groups.length === 0 && !state.nudgeUsed
+      && !state.waiting.length && state.gold >= nudgePrice(state);
+  }
+
+  function validColumn(column) {
+    return Number.isInteger(column) && column >= 0 && column < 3;
+  }
+
+  function validNudge(column, direction) {
+    return validColumn(column) && (direction === -1 || direction === 1);
+  }
+
+  function shiftColumn(reel, column, direction) {
+    const entrance = direction === 1 ? column : column + 6;
+    const exit = direction === 1 ? column + 6 : column;
+    const middle = column + 3;
+    const shifted = reel.slice();
+    shifted[exit] = reel[middle];
+    shifted[middle] = reel[entrance];
+    shifted[entrance] = null;
+    return { shifted, entrance };
+  }
+
+  function lineEntrances(reel, entrance) {
+    const compatible = new Set();
+    for (const { cells } of PAYLINES) {
+      if (!cells.includes(entrance)) continue;
+      const [a, b] = cells.filter(cell => cell !== entrance).map(cell => reel[cell]);
+      if (a === b) compatible.add(a);
+    }
+    return RUNES.filter(kind => compatible.has(kind));
+  }
+
+  function nudgePreview(reel, column, direction) {
+    if (!Array.isArray(reel) || reel.length !== 9 || !validNudge(column, direction)) return { certain: false, kinds: [] };
+    const { shifted, entrance } = shiftColumn(reel, column, direction);
+    return { certain: groupsFor(shifted).length > 0, kinds: lineEntrances(shifted, entrance) };
+  }
+
+  function nudge(state, column, direction) {
+    if (!validNudge(column, direction) || !canNudge(state)) return false;
+    const { shifted, entrance } = shiftColumn(state.roll.reel, column, direction);
+    const incoming = runeDrawer(state)();
+    let breezeCell = null;
+    shifted[entrance] = incoming;
+    if (incoming === 'wind' && state.cores.includes('breeze')) {
+      const kinds = lineEntrances(shifted, entrance);
+      if (kinds.length && !kinds.includes(incoming)) {
+        shifted[entrance] = kinds[0];
+        breezeCell = entrance;
+      }
+    }
+    state.gold -= nudgePrice(state);
+    state.nudgeUsed = true;
+    state.heldColumn = null;
+    recruit(state, shifted, groupsFor(shifted), { rerolledColumn: column, nudgeDirection: direction, breezeCell });
+    return true;
+  }
+
+  function coreOffer(state) {
+    if (state.phase !== 'prepare') return [];
+    const slot = state.cores.length;
+    const open = slot === 0 ? state.totalSpins >= CORE_AFTER || state.wave >= 2
+      : slot === 1 ? state.wave >= 4 : state.wave >= 5;
+    return open ? CORE_TIERS[slot]?.slice() || [] : [];
+  }
+
+  function coreReady(state) { return coreOffer(state).length > 0; }
+  function validCell(cell) { return Number.isInteger(cell) && cell >= 0 && cell < 6; }
+  function canPromote(unit) { return Boolean(unit && unit.xp >= PROMOTION_XP && !unit.path); }
+  function market(state) {
+    return { gear: chapterFor(state).stores[state.wave - 1], relics: [] };
+  }
+
+  function experienceFrom(donor, consumed = true) {
+    return 1 + Math.floor(donor.xp / 2) + (consumed && donor.grade === 'gilded' ? 2 : 0);
+  }
+
+  function equippedGear(state, unit) {
+    return state.inventory.find(item => item.unit === unit.id)?.key ?? null;
+  }
+
+  function feedResult(state, donor, recipient, { consumed = true, inherit = false } = {}) {
+    const pendant = equippedGear(state, recipient) === 'talisman';
+    const gained = experienceFrom(donor, consumed) * (pendant ? 2 : 1);
+    let { mark, secondMark = null } = recipient;
+    if (inherit && donor.mark && donor.mark !== mark && donor.mark !== secondMark) {
+      if (pendant && mark) secondMark = donor.mark;
+      else mark = donor.mark;
+    }
+    return { gained, mark, secondMark };
+  }
+
+  function feed(state, action) {
+    const target = state.army[action.cell];
+    if (!validCell(action.cell) || !target || target.id === action.donor) return false;
+    const pending = state.waiting.findIndex(unit => unit.id === action.donor);
+    const placed = state.army.findIndex(unit => unit?.id === action.donor);
+    if (pending < 0 && placed < 0) return false;
+    const donor = pending >= 0 ? state.waiting[pending] : state.army[placed];
+    const retained = state.cores.includes('chain') && !donor.retained && random(state, 'chainSeed') < CHAIN_CHANCE;
+    if (retained) donor.retained = true;
+    else {
+      if (pending >= 0) state.waiting.splice(pending, 1);
+      else state.army[placed] = null;
+      const item = state.inventory.find(gear => gear.unit === donor.id);
+      if (item) item.unit = null;
+      if (!state.soulFed) {
+        addSoul(state, 1);
+        state.soulFed = true;
+      }
+    }
+    const { gained, mark, secondMark } = feedResult(state, donor, target, { consumed: !retained, inherit: action.inherit });
+    target.xp += gained;
+    target.mark = mark;
+    if (secondMark) target.secondMark = secondMark;
+    state.fed++;
+    state.events = [{ type: 'feed', cell: action.cell, gained, retained }];
+    return true;
+  }
+
+  function canGild(state, cell) {
+    if (state.phase !== 'prepare' || state.soul < SOUL_CAP || !validCell(cell)) return false;
+    const unit = state.army[cell];
+    return Boolean(unit && unit.grade !== 'gilded' && GILDED[unit.kind]);
+  }
+
+  function gild(state, cell) {
+    if (!canGild(state, cell)) return false;
+    state.army[cell].grade = 'gilded';
+    state.soul -= SOUL_CAP;
+    state.gilded++;
+    state.events = [{ type: 'gild', cell }];
+    return true;
+  }
+
+  function buy(state, key) {
+    if (!market(state).gear.includes(key) || state.inventory.some(item => item.key === key) || state.gold < GEAR[key].cost) return false;
+    state.gold -= GEAR[key].cost;
+    state.inventory.push({ id: key, key, unit: null });
+    return true;
+  }
+
+  function chooseRelic(state, key) {
+    if (!Object.hasOwn(RELICS, key)) return false;
+    state.relic = key;
+    if (key === 'chest') state.gold += 3;
+    if (key === 'lamp') state.gate = Math.min(MAX_GATE, state.gate + 4);
+    state.phase = 'prepare';
+    state.events = [{ type: 'relic', key }];
+    return true;
+  }
+
+  function neighbors(cell) {
+    if (!validCell(cell)) return [];
+    const column = cell % 3;
+    const adjacent = [(cell + 3) % 6];
+    if (column > 0) adjacent.push(cell - 1);
+    if (column < 2) adjacent.push(cell + 1);
+    return adjacent;
+  }
+
+  function hasMark(unit, mark) {
+    return unit.mark === mark || unit.secondMark === mark;
+  }
+
+  function combatProfile(state, cell, unit = state.army[cell]) {
+    if (!unit) return null;
+    const kind = KINDS[unit.kind];
+    const path = kind.paths[unit.path] || {};
+    const key = equippedGear(state, unit);
+    const gear = GEAR[key] ?? {};
+    const gilded = unit.grade === 'gilded' ? GILDED[unit.kind] : null;
+    const rare = unit.grade === 'scarlet' || Boolean(gilded);
+    const adjacent = neighbors(cell).map(neighbor => state.army[neighbor]?.kind);
+    const mountainWater = unit.kind === 'mountain' && adjacent.includes('water');
+    const fireWind = unit.kind === 'fire' && adjacent.includes('wind');
+    return {
+      kind: unit.kind, id: unit.id, mark: unit.mark, secondMark: unit.secondMark ?? null, gear: key,
+      hp: kind.hp + Math.min(unit.xp, 6) * 2 + (rare ? 4 : 0) + (hasMark(unit, 'guard') ? 4 : 0)
+        + (path.hp || 0) + (gear.hp || 0) + (gilded?.hp || 0) + (state.relic === 'banner' ? 4 : 0),
+      armor: (path.armor || 0) + (gear.armor || 0), shield: (gear.shield || 0) + (mountainWater ? 4 : 0),
+      damage: (kind.damage + Math.min(unit.xp, 8) * .7 + (path.damage || 0) + (gear.damage || 0)) * (rare ? 1.28 : 1),
+      interval: Math.max(9, kind.interval + (path.interval || 0) + (gear.interval || 0)),
+      reach: kind.reach + (path.reach || 0), range: Math.max(path.range || 0, cell >= 3 ? 1 : 0),
+      slow: (kind.slow || 0) + (path.slow || 0), splash: (kind.splash || 0) + (path.splash || 0) + (fireWind ? .16 : 0),
+      heavy: (path.heavy || 1) * (gear.heavy || 1), heal: path.heal || 0,
+      allyShield: gilded?.allyShield || 0, burstEvery: gilded?.burstEvery || 0,
+      resonance: mountainWater ? '山水共鸣 · 开战护盾 +4' : fireWind ? '风火共鸣 · 溅射 +16%' : null,
+    };
+  }
+
+  function makeDefender(state, cell, attackAt) {
+    const profile = combatProfile(state, cell);
+    return profile && { ...profile, maxHp: profile.hp, maxShield: profile.shield, attackAt, attacks: 0 };
+  }
+
+  function startBattle(state) {
+    if (state.waiting.length || !state.army.some(Boolean)) return false;
+    const wave = waveFor(state);
+    const difficulty = state.difficulty ?? DIFFICULTY_PRESETS.fast;
+    const hpScale = difficulty.hp / 100;
+    const damageScale = difficulty.damage / 100;
+    const queue = wave.order.map(([lane, kind, turnTo], id) => {
+      const base = ENEMIES[kind];
+      const hp = Math.max(1, Math.round((base.hp + (base.boss ? 0 : wave.hpBonus)) * hpScale));
+      const hit = base.boss ? base.hit : Math.max(1, Math.round(base.hit * damageScale));
+      return { ...base, id, lane, kind, hp, maxHp: hp, hit, damage: base.damage * damageScale,
+        ...(turnTo === undefined ? {} : { origin: lane, turnTo }),
+        progress: 0, slowUntil: 0, strikeAt: 0,
+        spawnAt: Math.round((.30 + id * wave.spacing) * TICKS) };
+    });
+    const defenders = state.army.map((_, cell) => makeDefender(state, cell, cell * 2));
+    const events = [{ type: 'start' }];
+    for (const [cell, defender] of defenders.entries()) {
+      if (!defender?.allyShield) continue;
+      const targets = [];
+      for (const neighbor of neighbors(cell)) {
+        const ally = defenders[neighbor];
+        if (!ally) continue;
+        ally.shield += defender.allyShield;
+        ally.maxShield += defender.allyShield;
+        targets.push({ cell: neighbor, amount: defender.allyShield });
+      }
+      if (targets.length) events.push({ type: 'ward', cell, targets });
+    }
+    state.battle = { queue, next: 0, enemies: [], tick: 0, defenders, gateBefore: state.gate, defeated: 0,
+      gateShield: 0, leaks: [0, 0, 0], laneDamage: [0, 0, 0], down: 0, dealt: Array(6).fill(0) };
+    state.heldColumn = null;
+    state.phase = 'battle';
+    state.events = events;
+    return true;
+  }
+
+  function surgePrice(state) { return state.fastPlay === true ? FAST_SURGE_COST : spinPrice(state) + 2; }
+
+  function surgeCell(state) {
+    return REAR_FIRST.find(cell => !state.army[cell] && !state.battle?.defenders[cell]) ?? null;
+  }
+
+  function surgeAvailable(state) {
+    const firstWave = state.fastPlay === true ? FAST_SURGE_WAVE : SURGE_WAVE;
+    return state.phase === 'battle' && Boolean(state.battle) && state.wave >= firstWave && state.wave <= chapterFor(state).waves.length
+      && !state.surgeUsed;
+  }
+
+  function canSurge(state) {
+    return surgeAvailable(state) && state.gold >= surgePrice(state);
+  }
+
+  function strikeSurge(state, wins, kind, event) {
+    const { battle } = state;
+    const targets = battle.enemies.filter(enemy => enemy.hp > 0);
+    if (!targets.length) return;
+    const damage = 12 + (lineCount(wins) - 1) * 3 + (event.rare || event.colorful ? 4 : 0);
+    const before = battle.defeated;
+    for (const enemy of targets) hurt(state, enemy, damage, null);
+    const killed = battle.defeated - before;
+    event.strikeCount = targets.length;
+    if (killed) event.strikeKills = killed;
+    const hits = targets.map(({ id, lane, progress }) => ({ id, lane, progress }));
+    state.events.push({ type: 'surge-strike', kind, hits, killed });
+    battle.enemies = targets.filter(enemy => enemy.hp > 0);
+  }
+
+  function surge(state) {
+    if (!canSurge(state)) return false;
+    state.gold -= surgePrice(state);
+    state.surgeUsed = true;
+    const battle = state.battle;
+    const { reel, groups } = fullReel(state);
+    const wins = showRoll(state, reel, groups, { emergency: true });
+    const quality = rollQuality(wins);
+    const event = { type: 'surge', count: 0, guard: 0, ...quality };
+    state.events = [event];
+    if (wins.length) {
+      const cell = surgeCell(state);
+      const strongest = wins.find(group => group.grade === 'gilded') || wins.find(group => group.grade === 'scarlet') || wins[0];
+      if (cell === null) {
+        const guard = 3 + wins.length + Number(quality.rare || quality.colorful);
+        event.guard = Math.min(SURGE_GUARD_CAP - battle.gateShield, guard);
+        battle.gateShield += event.guard;
+        if (state.fastPlay === true) strikeSurge(state, wins, strongest.kind, event);
+      } else {
+        const unit = makeRecruit(state, strongest);
+        state.army[cell] = unit;
+        battle.defenders[cell] = makeDefender(state, cell, battle.tick + 2);
+        if (unit.kind === 'wind') {
+          for (const neighbor of neighbors(cell)) {
+            const ally = battle.defenders[neighbor];
+            if (ally?.kind !== 'fire') continue;
+            const { splash, resonance } = combatProfile(state, neighbor);
+            Object.assign(ally, { splash, resonance });
+          }
+        }
+        event.count = 1;
+        event.cell = cell;
+      }
+    }
+    return true;
+  }
+
+  function dispatch(state, action) {
+    if (!action) return false;
+    if (state.phase === 'reward') return action.type === 'relic' && chooseRelic(state, action.key);
+    if (state.phase === 'battle') return action.type === 'surge' && surge(state);
+    if (state.phase !== 'prepare') return false;
+    const previousEvents = state.events;
+    state.events = [];
+    const accepted = prepare(state, action);
+    if (!accepted) state.events = previousEvents;
+    return accepted;
+  }
+
+  function prepare(state, action) {
+    switch (action.type) {
+      case 'spin': return spin(state);
+      case 'nudge': return nudge(state, action.column, action.direction);
+      case 'hold': return holdColumn(state, action.column);
+      case 'gild': return gild(state, action.cell);
+      case 'core':
+        if (!coreOffer(state).includes(action.key)) return false;
+        state.cores.push(action.key);
+        return true;
+      case 'deploy': {
+        const index = state.waiting.findIndex(unit => unit.id === action.id);
+        if (index < 0 || !validCell(action.cell) || state.army[action.cell]) return false;
+        const [unit] = state.waiting.splice(index, 1);
+        state.army[action.cell] = unit;
+        state.events = [{ type: 'place', cell: action.cell }];
+        return true;
+      }
+      case 'move': {
+        const { from, cell } = action;
+        if (!validCell(from) || !validCell(cell) || from === cell || !state.army[from]) return false;
+        const swapped = Boolean(state.army[cell]);
+        [state.army[from], state.army[cell]] = [state.army[cell], state.army[from]];
+        state.events = [{ type: 'move', from, cell, swapped }];
+        return true;
+      }
+      case 'feed': return feed(state, action);
+      case 'promote': {
+        const unit = state.army[action.cell];
+        if (!validCell(action.cell) || !canPromote(unit) || !Object.hasOwn(KINDS[unit.kind].paths, action.path)) return false;
+        unit.path = action.path;
+        state.events = [{ type: 'promote', cell: action.cell, name: KINDS[unit.kind].paths[unit.path].name }];
+        return true;
+      }
+      case 'buy': return buy(state, action.key);
+      case 'equip': {
+        const unit = state.army[action.cell];
+        const item = state.inventory.find(item => item.id === action.id);
+        if (!validCell(action.cell) || !unit || !item) return false;
+        const equipped = state.inventory.find(other => other.unit === unit.id);
+        if (equipped) equipped.unit = null;
+        item.unit = unit.id;
+        return true;
+      }
+      case 'fight': return startBattle(state);
+      default: return false;
+    }
+  }
+
+  function hurt(state, enemy, damage, cell) {
+    if (enemy.hp <= 0) return;
+    const before = enemy.hp;
+    enemy.hp = Math.max(0, enemy.hp - Math.max(.45, damage - (enemy.armor || 0)));
+    if (cell !== null) state.battle.dealt[cell] += before - enemy.hp;
+    if (enemy.hp === 0) {
+      state.defeated++;
+      state.battle.defeated++;
+      state.events.push({ type: 'vanish', ...enemyPosition(enemy), boss: Boolean(enemy.boss) });
+    } else if (enemy.boss && !enemy.enraged && enemy.hp <= enemy.maxHp / 2) {
+      enemy.enraged = true;
+      enemy.armor = 0;
+      enemy.speed *= 1.5;
+      enemy.damage *= 1.55;
+      state.events.push({ type: 'frenzy', ...enemyPosition(enemy) });
+    }
+  }
+
+  function attackDamage(actor, target, fraction = 1) {
+    const opening = hasMark(actor, 'line') && target.hp === target.maxHp ? 1.30 : 1;
+    const heavy = target.heavy || target.boss ? actor.heavy : 1;
+    return actor.damage * fraction * opening * heavy;
+  }
+
+  function neighborsAt(enemies, target, reach) {
+    return enemies.filter(enemy => enemy !== target && enemy.hp > 0
+      && Math.abs(enemy.lane - target.lane) <= 1 && Math.abs(enemy.progress - target.progress) < reach);
+  }
+
+  function enemyPosition({ lane, progress, origin, turnTo }) {
+    return { lane, progress, ...(turnTo === undefined ? {} : { origin, turnTo }) };
+  }
+
+  function hitPosition(enemy) {
+    return { id: enemy.id, ...enemyPosition(enemy) };
+  }
+
+  function splashFrom(state, actor, target, cell, burst) {
+    const nearby = neighborsAt(state.battle.enemies, target, burst ? .27 : .17);
+    const regular = nearby.filter(enemy => Math.abs(enemy.progress - target.progress) < .17).slice(0, actor.splash >= .4 ? 3 : 1);
+    const extra = burst ? nearby.filter(enemy => !regular.includes(enemy)).slice(0, 4 - regular.length) : [];
+    for (const [index, enemy] of regular.entries()) {
+      const curl = index === 0 && hasMark(actor, 'curl') ? .19 : 0;
+      hurt(state, enemy, attackDamage(actor, enemy, actor.splash + curl + (burst ? .5 : 0)), cell);
+    }
+    for (const enemy of extra) hurt(state, enemy, attackDamage(actor, enemy, .5), cell);
+    return [...regular, ...extra].map(hitPosition);
+  }
+
+  function strikeGear(state, actor, target, attack, hits) {
+    const { gear, attacks } = actor;
+    const { enemies } = state.battle;
+    let ratio, reach;
+    if (gear === 'bell' && attacks % 3 === 0) {
+      ratio = .52;
+      reach = .24;
+    } else if (attack.gear === 'inkstone') {
+      ratio = .62;
+      reach = .23;
+    } else return;
+    const nearby = neighborsAt(enemies, target, reach)
+      .sort((a, b) => Math.abs(a.progress - target.progress) - Math.abs(b.progress - target.progress))
+      .slice(0, 2);
+    if (nearby.length) attack.gear = gear;
+    for (const enemy of nearby) {
+      const hit = hits.find(contact => contact.id === enemy.id);
+      if (hit) hit.gear = gear;
+      else hits.push({ ...hitPosition(enemy), gear });
+      hurt(state, enemy, attackDamage(actor, enemy, ratio), attack.cell);
+    }
+  }
+
+  function healAllies(state, actor, cell) {
+    const vessel = actor.gear === 'sash' && (actor.heal || actor.attacks % 3 === 0);
+    const healing = actor.heal + (vessel ? 1.7 : 0);
+    if (!healing) return;
+    const { defenders } = state.battle;
+    let to = -1;
+    for (const [index, ally] of defenders.entries()) {
+      if (!ally || ally.hp <= 0 || Math.abs(index % 3 - cell % 3) > 1) continue;
+      const cap = ally.overflowLimit ?? ally.maxShield + 4;
+      if (ally.hp === ally.maxHp && (!vessel || ally.shield >= cap)) continue;
+      const current = defenders[to];
+      if (!current || ally.hp / ally.maxHp < current.hp / current.maxHp) to = index;
+    }
+    const ally = defenders[to];
+    if (!ally) return;
+    const amount = Math.min(healing, ally.maxHp - ally.hp);
+    if (amount > 0) {
+      ally.hp += amount;
+      state.events.push({ type: 'heal', cell, to, amount });
+    }
+    if (!vessel || amount >= healing) return;
+    ally.overflowLimit ??= ally.maxShield + 4;
+    const shield = Math.min(healing - amount, ally.overflowLimit - ally.shield);
+    if (shield <= 0) return;
+    ally.shield += shield;
+    ally.maxShield = Math.max(ally.maxShield, ally.shield);
+    state.events.push({ type: 'ward', cell, targets: [{ cell: to, amount: shield }], gear: 'sash' });
+  }
+
+  function fireDefenders(state) {
+    const { defenders, enemies, tick } = state.battle;
+    for (let i = 0; i < defenders.length; i++) {
+      const actor = defenders[i];
+      if (!actor || actor.hp <= 0 || tick < actor.attackAt) continue;
+      const lane = i % 3;
+      const target = enemies.reduce((closest, enemy) => {
+        if (enemy.hp <= 0 || enemy.progress < actor.reach || Math.abs(enemy.lane - lane) > actor.range) return closest;
+        return !closest || enemy.progress > closest.progress ? enemy : closest;
+      }, null);
+      if (!target) continue;
+      actor.attackAt = tick + actor.interval;
+      actor.attacks++;
+      const burst = actor.burstEvery > 0 && actor.attacks % actor.burstEvery === 0;
+      const { path, grade } = state.army[i];
+      const attack = { type: 'attack', cell: i, kind: actor.kind, targetId: target.id,
+        ...enemyPosition(target), path, grade };
+      if (actor.gear === 'inkstone') {
+        const warmed = target.emberUntil >= tick;
+        target.emberUntil = warmed ? 0 : tick + TICKS * 2;
+        if (warmed) attack.gear = 'inkstone';
+        else attack.ember = true;
+      }
+      state.events.push(attack);
+      if (burst) {
+        attack.burst = true;
+        state.events.push({ type: 'burst', cell: i, ...enemyPosition(target) });
+      }
+      hurt(state, target, attackDamage(actor, target, attack.gear === 'inkstone' ? 1.25 : 1), i);
+      target.slowUntil = Math.max(target.slowUntil, tick + actor.slow);
+      const hits = actor.splash || hasMark(actor, 'curl') || burst ? splashFrom(state, actor, target, i, burst) : [];
+      if (actor.gear) strikeGear(state, actor, target, attack, hits);
+      if (hits.length) attack.hits = hits;
+      healAllies(state, actor, i);
+    }
+  }
+
+  function shieldCounter(state, defender, enemy, cell) {
+    const { battle } = state;
+    if (defender.gear !== 'stone' || (defender.counterAt ?? 0) > battle.tick) return;
+    defender.counterAt = battle.tick + TICKS;
+    const nearby = neighborsAt(battle.enemies, enemy, .15).slice(0, 2);
+    const targets = [enemy, ...nearby];
+    const guard = Math.min(2, SURGE_GUARD_CAP - battle.gateShield);
+    battle.gateShield += guard;
+    state.events.push({ type: 'gear-impact', gear: 'stone', cell, guard, hits: targets.map(hitPosition) });
+    for (const target of targets) hurt(state, target, 3.8 + defender.armor * .65, cell);
+  }
+
+  function walkEnemies(state) {
+    const { enemies, defenders, tick, leaks, laneDamage } = state.battle;
+    for (const enemy of enemies) {
+      if (enemy.hp <= 0) continue;
+      const front = defenders[enemy.lane];
+      const back = defenders[3 + enemy.lane];
+      const useFront = !enemy.flank && front?.hp > 0;
+      const blocking = useFront ? front : back;
+      const contact = useFront ? .61 : .79;
+      if (blocking?.hp > 0 && enemy.progress >= contact) {
+        if (enemy.strikeAt <= tick) {
+          enemy.strikeAt = tick + (enemy.heavy ? 28 : 23);
+          const damage = Math.max(.65, enemy.damage - blocking.armor);
+          const absorbed = Math.min(blocking.shield, damage);
+          const before = blocking.hp;
+          const cell = enemy.lane + (useFront ? 0 : 3);
+          blocking.shield -= absorbed;
+          blocking.hp = Math.max(0, blocking.hp - (damage - absorbed));
+          state.events.push({ type: 'enemy-strike', cell, ...hitPosition(enemy),
+            heavy: Boolean(enemy.heavy), boss: Boolean(enemy.boss), absorbed, wounds: before - blocking.hp });
+          if (!blocking.hp) {
+            state.battle.down++;
+            state.events.push({ type: 'down', cell });
+          } else shieldCounter(state, blocking, enemy, cell);
+        }
+      } else {
+        enemy.progress += enemy.speed * (enemy.slowUntil > tick ? .59 : 1) / TICKS;
+        if (enemy.turnTo !== undefined) enemy.lane = Math.round(pathLane(enemy));
+      }
+      if (enemy.progress >= 1) {
+        const absorbed = enemy.boss ? 0 : Math.min(state.battle.gateShield, enemy.hit);
+        state.battle.gateShield -= absorbed;
+        const damage = enemy.boss ? state.gate : Math.min(state.gate, enemy.hit - absorbed);
+        state.gate -= damage;
+        leaks[enemy.lane]++;
+        laneDamage[enemy.lane] += damage;
+        enemy.hp = 0;
+        state.events.push({ type: 'breach', lane: enemy.lane, progress: 1, ...(absorbed ? { absorbed } : {}) });
+        if (state.gate === 0) break;
+      }
+    }
+  }
+
+  function recordWave(state, reward = 0, healed = 0) {
+    const { gateBefore, defeated, leaks, laneDamage, down, dealt } = state.battle;
+    let best = null;
+    for (const [cell, damage] of dealt.entries()) {
+      if (damage <= (best?.damage ?? 0)) continue;
+      const { id, kind, path, grade } = state.army[cell];
+      best = { id, kind, path, grade, damage, cell };
+    }
+    state.reports.push({ wave: state.wave, gateBefore, gateAfter: state.gate, defeated, leaks, laneDamage, down, reward, healed, best });
+  }
+
+  function advance(state) {
+    state.events = [];
+    if (state.phase !== 'battle') return;
+    const battle = state.battle;
+    state.ticks++;
+    battle.tick++;
+    while (battle.next < battle.queue.length && battle.queue[battle.next].spawnAt <= battle.tick) {
+      const enemy = battle.queue[battle.next++];
+      battle.enemies.push(enemy);
+      if (enemy.boss || enemy.elite) {
+        state.events.push({ type: enemy.boss ? 'boss-arrival' : 'elite-arrival', name: enemy.name, ...enemyPosition(enemy) });
+      }
+    }
+    fireDefenders(state);
+    walkEnemies(state);
+    battle.enemies = battle.enemies.filter(enemy => enemy.hp > 0);
+    if (state.gate === 0) {
+      recordWave(state);
+      state.phase = 'loss';
+      state.events.push({ type: 'loss' });
+      return;
+    }
+    if (battle.next < battle.queue.length || battle.enemies.length) return;
+    if (state.wave === chapterFor(state).waves.length) {
+      recordWave(state);
+      state.phase = 'win';
+      state.events.push({ type: 'win' });
+      return;
+    }
+    const reward = 7 + state.wave + (state.relic === 'chest' ? 3 : 0) + (state.fastPlay === true ? FAST_CLEAR_BONUS : 0);
+    const healed = state.relic === 'lamp' && state.gate < MAX_GATE ? 1 : 0;
+    state.gold += reward;
+    state.gate += healed;
+    recordWave(state, reward, healed);
+    state.wave++;
+    state.spins = 0;
+    state.nudgeUsed = false;
+    state.heldColumn = null;
+    state.holdUsed = false;
+    state.surgeUsed = false;
+    state.laststandUsed = false;
+    state.soulFed = false;
+    state.battle = null;
+    state.roll = null;
+    state.phase = state.wave === MID_WAVE + 1 ? 'reward' : 'prepare';
+    state.events.push({ type: 'clear', reward, ...(healed ? { healed } : {}) });
+    if (state.phase === 'reward') state.events.push({ type: 'reward' });
+  }
+
+  globalThis.InkPassRules = { TICKS, MAX_GATE, START_GOLD, CORE_AFTER, MID_WAVE, PROMOTION_XP, REROLL_COST,
+    SOUL_CAP, STREAK_TARGET, SURGE_GUARD_CAP, KINDS, MARKS, CORES, GILDED, GEAR, RELICS, ENEMIES, WAVES, CHAPTERS,
+    chapterFor, waveFor, pathLane, CROSSING_START, CROSSING_END,
+    DIFFICULTY_PRESETS, DIFFICULTY_LIMITS, normalizeDifficulty, createGame, groupsFor, nearMisses, runeWeights,
+    market, spinPrice, canNudge, nudgePrice, nudgePreview, canHoldColumn,
+    coreOffer, coreReady, canPromote, experienceFrom, feedResult, canGild, surgeAvailable, canSurge, surgePrice, surgeCell,
+    combatProfile, dispatch, advance };
+})();
