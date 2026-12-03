@@ -18,8 +18,7 @@
   const beat = $('beat');
   const fight = $('fight');
   const field = create($('stage'), sound.cue);
-  const lanes = ['左路', '中路', '右路'];
-  const laneArrows = ['←', '↑', '→'];
+  const columns = ['左侧', '居中', '右侧'];
   const modes = ['reel', 'army', 'gear'];
   const tabs = Object.fromEntries(modes.map(mode => [mode, $('tab-' + mode)]));
   const seedQuery = new URLSearchParams(location.search).get('seed');
@@ -425,11 +424,12 @@
   }
 
   function positionOf(cell) {
-    return (cell < 3 ? '前排' : '后排') + lanes[cell % 3];
+    return (cell < 3 ? '前排' : '后排') + columns[cell % 3];
   }
 
-  function attackLanes(cell, range) {
-    return lanes.filter((_, lane) => Math.abs(lane - cell % 3) <= range);
+  function positionBenefit(unit, cell) {
+    if (cell < 3) return unit.kind === 'mountain' ? '主动接敌' : '可提前出手';
+    return unit.kind === 'mountain' ? '保护后排' : '扩大横向支援';
   }
 
   function unitAt(cell) {
@@ -519,14 +519,9 @@
     return node;
   });
 
-  const laneWarnings = lanes.map((lane, cell) => {
-    const node = el('span', 'lane-warning');
-    node.hidden = true;
-    node.style.setProperty('--warning-x', cells[cell].x / WIDTH * 100 + '%');
-    node.append(glyph('enemy'), lane.slice(0, 1) + '路告急');
-    warnings.append(node);
-    return node;
-  });
+  const gateWarning = el('span', 'gate-warning');
+  gateWarning.append(glyph('enemy'), '敌军逼近关门');
+  warnings.append(gateWarning);
 
   function trainingPips(unit) {
     const track = el('span', 'training-pips');
@@ -717,9 +712,7 @@
             label = '经验 +' + valueRange(retained.gained, consumed.gained);
             text = nameOf(recipient) + (transfer ? ' · 可继承' + transfer : ' · 培养');
           } else {
-            const profile = rules.combatProfile(state, cell, unit);
-            const coverage = attackLanes(cell, profile.range).map(lane => lane[0]).join('、');
-            text = positionOf(cell) + ' · 普攻 ' + coverage;
+            text = positionOf(cell) + ' · ' + positionBenefit(unit, cell);
           }
           const preview = el('span', 'drop-preview', label);
           preview.setAttribute('aria-hidden', 'true');
@@ -829,13 +822,7 @@
       attributes.append(attribute);
     }
     stats.append(el('h2', '', nameOf(unit)), el('p', 'detail', kind.role + (cell >= 0 ? ' · ' + positionOf(cell) : '')), attributes);
-    if (cell >= 0) {
-      const reached = attackLanes(cell, profile.range);
-      const coverage = el('p', 'attack-coverage');
-      coverage.append(el('span', '', '普攻覆盖'));
-      for (const lane of reached) coverage.append(el('b', 'coverage-lane', lane));
-      stats.append(coverage);
-    }
+    if (cell >= 0) stats.append(el('p', 'detail', positionBenefit(unit, cell)));
     if (unit.grade === 'scarlet' && cell < 0) stats.append(el('p', 'detail', '朱印加成 · 生命 +4 · 攻击 +28%'));
     if (cell >= 0) {
       const training = el('div', 'training-line detail');
@@ -1002,32 +989,16 @@
     return block;
   }
 
-  function lanePlan() {
-    const groups = lanes.map(() => ({}));
-    for (const [side, kind, turnTo = side] of waveFor(state).order) {
-      groups[turnTo][kind] = (groups[turnTo][kind] ?? 0) + 1;
-    }
+  function enemyRoster(wave) {
+    const groups = {};
+    for (const [, kind] of wave.order) groups[kind] = (groups[kind] ?? 0) + 1;
     return groups;
   }
 
-  function showIntel(lane) {
-    const plan = lanePlan();
+  function showIntel() {
     const wave = waveFor(state);
-    const notes = plan.map((group, index) => {
-      const troops = Object.entries(group).map(([kind, count]) => ENEMIES[kind].name + ' ×' + count);
-      const crossing = wave.order.reduce((totals, [side, kind, turnTo]) => {
-        if (turnTo === index) {
-          const label = ENEMIES[kind].name + '从' + lanes[side] + '转入';
-          totals.set(label, (totals.get(label) ?? 0) + 1);
-        }
-        return totals;
-      }, new Map());
-      const routes = [...crossing].map(([label, count]) => label + ' ×' + count);
-      const card = sectionNote(lanes[index], [troops.join(' · ') || '暂无来敌', ...routes]);
-      card.classList.toggle('selected', index === lane);
-      return card;
-    });
-    openSheet('intel', wave.name, [el('p', '', wave.tactic), ...notes]);
+    const troops = Object.entries(enemyRoster(wave)).map(([kind, count]) => ENEMIES[kind].name + ' ×' + count);
+    openSheet('intel', wave.name, [el('p', '', wave.threat), sectionNote('敌军编成', [troops.join(' · ')]), el('p', '', wave.tactic)]);
   }
 
   function renderIntel() {
@@ -1038,31 +1009,31 @@
     if (intel.hidden) return;
     const wave = waveFor(state);
     $('threat').textContent = wave.threat;
-    const list = $('lane-preview');
-    list.replaceChildren(...lanePlan().map((group, lane) => {
-      const total = Object.values(group).reduce((sum, count) => sum + count, 0);
-      const tags = [];
-      if (group.boss || group.gorgeBoss) tags.push(['首', '首领']);
-      else if (group.elite) tags.push(['精', '披砚兽']);
-      if (group.shade) tags.push(['绕', '绕后']);
-      if (tags.length < 2 && wave.order.some(([, , turnTo]) => turnTo === lane)) tags.push(['转', '有敌军转入']);
-      if (!tags.length && (group.heavy || group.swarm)) tags.push(group.heavy ? ['重', '重敌'] : ['群', '群袭']);
-      const node = button('lane-' + lane, undefined, () => showIntel(lane), { className: 'lane-chip', disabled: rolling });
-      node.toggleAttribute('data-exposed', Boolean(group.shade && !unitAt(lane + 3)));
-      node.append(el('span', 'lane-name', lanes[lane]), el('b', 'lane-total', String(total)));
-      for (const [seal, name] of tags) {
-        const mark = el('span', seal === '转' ? 'lane-seal route-seal' : 'lane-seal', seal);
-        mark.title = name;
-        node.append(mark);
-      }
-      describe(node, [lanes[lane], total + ' 敌', ...tags.map(([, name]) => name)].join(' · ') + '，查看敌情');
-      return node;
-    }));
+    const group = enemyRoster(wave);
+    const total = wave.order.length;
+    const tags = [];
+    if (Object.keys(group).some(kind => ENEMIES[kind].boss)) tags.push(['首', '首领']);
+    else if (group.elite) tags.push(['精', '精锐']);
+    if (group.lantern) tags.push(['灯', '引灯护阵']);
+    if (group.shade) tags.push(['绕', '绕过前排']);
+    if (wave.order.some(([, , turnTo]) => turnTo !== undefined)) tags.push(['转', '战场横移']);
+    if (!tags.length && group.swarm) tags.push(['群', '群袭']);
+    const summary = button('enemy-intel', undefined, showIntel, { className: 'enemy-intel', disabled: rolling });
+    summary.append(glyph('enemy'), el('b', 'enemy-intel-total', String(total)), el('span', '', '来敌'));
+    for (const [seal, name] of tags) {
+      const mark = el('span', 'enemy-seal', seal);
+      mark.title = name;
+      mark.dataset.seal = seal;
+      summary.append(mark);
+    }
+    describe(summary, ['查看敌情', total + ' 敌', ...tags.map(([, name]) => name)].join(' · '));
+    $('intel-overview').replaceChildren(summary);
   }
 
   function leakText(report) {
-    const leaked = report.leaks.flatMap((count, lane) => count ? [lanes[lane] + '漏' + count + '敌，关门 −' + report.laneDamage[lane]] : []);
-    return leaked.length ? leaked.join(' · ') : '三路均未漏敌';
+    const leaked = report.leaks.reduce((sum, count) => sum + count, 0);
+    const damage = report.laneDamage.reduce((sum, amount) => sum + amount, 0);
+    return leaked ? '漏敌 ' + leaked + ' · 关门 −' + damage : '敌军全数击退';
   }
 
   function bestText(report) {
@@ -1074,11 +1045,11 @@
     const lane = report.laneDamage.indexOf(Math.max(...report.laneDamage));
     const arriving = waveFor(state, report.wave).order.filter(([side, , turnTo = side]) => turnTo === lane);
     const enemies = arriving.map(([, kind]) => kind);
-    if (enemies.includes('shade') && !unitAt(lane + 3)) return positionOf(lane + 3) + '留一名守军，接住绕后敌军。';
-    if (enemies.some(kind => ENEMIES[kind].boss)) return '把单体输出放在能打到' + lanes[lane] + '的位置，对付首领。';
-    if (arriving.some(([, , turnTo]) => turnTo !== undefined)) return '这一波有敌军转入' + lanes[lane] + '，在这一路放一名拦截守军。';
-    if (enemies.includes('swarm')) return '把焰师放到能支援' + lanes[lane] + '的位置，先清成群的墨螟。';
-    return '把后排输出调到能支援' + lanes[lane] + '的位置。';
+    if (enemies.includes('shade') && !state.army.slice(3).some(unit => unit?.kind === 'mountain')) return '后排留一名能承伤的岩卫，拦住潜影。';
+    if (enemies.includes('lanternBoss') || enemies.includes('lantern')) return '让焰师的溅射波及引灯使，或让风弦加快破盾。';
+    if (enemies.some(kind => ENEMIES[kind].boss)) return '让岩卫拖住首领，把装备和经验集中给一名单体主力。';
+    if (enemies.includes('swarm')) return '让焰师站在后排，清掉成群的墨螟。';
+    return '补强一名前排，给后排多留几次出手机会。';
   }
 
   function showReports(last = false) {
@@ -1101,22 +1072,12 @@
     const block = el('div', 'battle-report');
     const status = el('p', 'battle-counts');
     status.id = 'enemy-count';
-    const grid = el('div', 'battle-lanes ui-sr-only');
-    laneArrows.forEach((arrow, i) => {
-      const row = el('div', 'lane-chip');
-      const count = el('span', 'battle-lane-count');
-      count.id = 'battle-lane-' + i;
-      const direction = el('strong', 'lane-arrow', arrow);
-      direction.setAttribute('aria-hidden', 'true');
-      row.append(direction, count);
-      grid.append(row);
-    });
     const tip = el('p', 'battle-tip');
     tip.id = 'battle-tip';
     tip.hidden = true;
     const summary = el('div', 'battle-summary');
     summary.append(status, tip);
-    block.append(grid, summary);
+    block.append(summary);
     if (rules.surgeAvailable(state)) {
       const cell = rules.surgeCell(state);
       const note = el('p', 'surge-tip');
@@ -1142,36 +1103,20 @@
     $('gate').value = state.gate;
     const guard = rollMotion?.previousGuard ?? state.battle?.gateShield ?? 0;
     $('gate-value').textContent = state.gate + '/' + MAX_GATE + (guard ? ' +' + guard : '');
-    warnings.hidden = state.phase !== 'battle';
+    const enemies = state.battle?.enemies ?? [];
+    warnings.hidden = state.phase !== 'battle' || !enemies.some(enemy => enemy.progress >= .86);
     if (state.phase !== 'battle') return;
-    const { queue, next, enemies, leaks } = state.battle;
+    const { queue, next } = state.battle;
     const remaining = queue.length - next + enemies.length;
     const counter = $('enemy-count');
     if (!counter) return;
-    const tally = remaining + '/' + state.battle.defeated;
+    const protectedCount = enemies.filter(enemy => rules.wardSource(state, enemy)).length;
+    const tally = remaining + '/' + state.battle.defeated + '/' + protectedCount;
     if (counter.dataset.tally !== tally) {
       counter.dataset.tally = tally;
       counter.replaceChildren(metric('enemy', remaining, '剩余敌军'), metric('strike', state.battle.defeated, '本波击退'));
+      if (protectedCount) counter.append(el('span', 'ward-count', '护 ' + protectedCount));
     }
-    const totals = [0, 0, 0];
-    const dangerous = [false, false, false];
-    for (const enemy of enemies) {
-      totals[enemy.lane]++;
-      if (enemy.progress >= .86) dangerous[enemy.lane] = true;
-    }
-    laneWarnings.forEach((flag, lane) => { flag.hidden = !dangerous[lane]; });
-    for (let i = next; i < queue.length; i++) totals[queue[i].turnTo ?? queue[i].lane]++;
-    totals.forEach((value, lane) => {
-      const row = $('battle-lane-' + lane);
-      const tally = value + '/' + leaks[lane];
-      if (row.dataset.tally === tally) return;
-      row.dataset.tally = tally;
-      const mark = value ? el('b', '', String(value)) : glyph('check');
-      const label = lanes[lane] + (value ? ' · 剩余 ' + value + ' 敌' : ' · 肃清');
-      row.title = label;
-      row.replaceChildren(el('span', 'ui-sr-only', label), mark);
-      if (leaks[lane]) row.append(metric('gate', leaks[lane], '漏敌'));
-    });
     const boss = enemies.find(enemy => enemy.boss);
     const tip = $('battle-tip');
     const bossPhase = boss?.enraged ? 'enraged' : boss ? 'armored' : '';
@@ -1208,7 +1153,7 @@
     if (chapterFor(state).id !== 'wudu') return null;
     if (state.wave === 2 && !target && !state.waiting.length) {
       if (!state.cores.length && rules.coreReady(state)) return { step: 'core', text: '选一件军略，改变后续转符。' };
-      if (!unitAt(5)) return { step: 'flank', cell: 5, text: '右路潜影会绕过前排，右后排留一名守军。' };
+      if (!unitAt(5)) return { step: 'flank', cell: 5, text: '潜影从右侧绕过前排，可在后排右侧放一名守军。' };
     }
     if (firstWavePlayed || state.wave !== 1) return null;
     if (target?.type === 'assign') {

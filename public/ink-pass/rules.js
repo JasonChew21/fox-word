@@ -21,6 +21,9 @@
   const SURGE_GUARD_CAP = 8;
   const CROSSING_START = .29;
   const CROSSING_END = .49;
+  const LANTERN_WARD_REACH = .22;
+  const LANTERN_WARD_FRACTION = .55;
+  const LANTERN_WARD_REFILL = Math.round(2.4 * TICKS);
   const DIFFICULTY_PRESETS = Object.freeze({
     easy: Object.freeze({ hp: 75, damage: 75, gold: 28, assist: 85 }),
     fast: Object.freeze({ hp: 100, damage: 100, gold: 22, assist: 66 }),
@@ -50,7 +53,7 @@
     } },
     wind: { name: '风弦', glyph: '风', role: '远射', sprite: 1, hp: 8, damage: 2.75, interval: 15, reach: .075, paths: {
       pierce: { name: '穿云', detail: '箭矢能追击邻近目标，射程提前。', splash: .60, reach: -.025 },
-      patrol: { name: '巡山', detail: '前排也能支援邻路，射速加快。', range: 1, interval: -3 },
+      patrol: { name: '巡山', detail: '横向射程扩大，射速加快。', range: 1, interval: -3 },
     } },
     water: { name: '水祝', glyph: '水', role: '迟滞', sprite: 2, hp: 12, damage: 2.35, interval: 17, reach: .12, slow: 17, paths: {
       spring: { name: '回泉', detail: '攻击时恢复附近一名友军的生命。', heal: 2.3 },
@@ -108,21 +111,24 @@
     raider: { name: '折锋客', hp: 9, hit: 2, size: 41, speed: .175, damage: 2.4 },
     gorgeBoss: { name: '断崖石魁', hp: 164, hit: MAX_GATE, size: 83, speed: .115, damage: 7.5,
       armor: 2.2, heavy: true, boss: true },
+    lantern: { name: '引灯使', hp: 13, hit: 2, size: 42, speed: .124, damage: 2.1, wardMax: 16 },
+    lanternBoss: { name: '照夜将', hp: 146, hit: MAX_GATE, size: 79, speed: .114, damage: 7.0,
+      armor: 1.8, heavy: true, boss: true },
   };
   const WAVES = [
-    { name: '山门试锋', threat: '游墨先探中路，随后试探两翼', tactic: '让中后排的风弦照顾左右两路。',
+    { name: '山门试锋', threat: '游墨从峡口和两翼陆续接近', tactic: '岩卫上前接敌，风弦在后排支援。',
       spacing: .70, hpBonus: 0, order: [[1,'scout'],[1,'scout'],[0,'scout'],[2,'scout'],[1,'scout'],[2,'scout']] },
-    { name: '长雾绕关', threat: '潜影沿右路绕开前排', tactic: '让右后排接住潜影，中后排可以协助输出。',
+    { name: '长雾绕关', threat: '潜影从右侧绕开前排', tactic: '在潜影接近的一侧留一名后排守军。',
       spacing: .55, hpBonus: 2, order: [[2,'shade'],[1,'scout'],[0,'scout'],[2,'shade'],[1,'scout'],[2,'shade'],[0,'scout'],[1,'scout']] },
-    { name: '披砚渡峡', threat: '左路披砚兽带甲，右路潜影策应', tactic: '用高伤害应对左路护甲，可搭配水祝减速，或让阴阳佩增伤。',
+    { name: '披砚渡峡', threat: '披砚兽披甲入场，潜影趁机绕后', tactic: '让岩卫接住披砚兽，水祝减速，给主力争取连打重敌的时间。',
       spacing: .48, hpBonus: 4, order: [[0,'elite'],[1,'scout'],[2,'shade'],[0,'scout'],[2,'shade'],[0,'heavy'],[1,'scout'],[2,'scout'],[0,'scout']] },
-    { name: '百螟过滩', threat: '大批墨螟紧贴队伍穿过三路', tactic: '把焰师放到后排，溅射前进中的墨螟群。', spacing: .32, hpBonus: 2,
+    { name: '百螟过滩', threat: '大批墨螟成群涌进河滩', tactic: '把焰师放到后排，溅射前进中的墨螟群。', spacing: .32, hpBonus: 2,
       order: [[1,'swarm'],[0,'swarm'],[1,'swarm'],[2,'swarm'],[0,'swarm'],[2,'swarm'],[1,'swarm'],[1,'swarm'],
         [2,'swarm'],[0,'scout'],[1,'swarm'],[0,'swarm'],[2,'swarm'],[2,'swarm'],[0,'swarm'],[1,'swarm'],[0,'swarm']] },
-    { name: '三汊合潮', threat: '三路交替推进，左侧潜影与右侧重敌同时出现', tactic: '左后排拦潜影，右前排拖住沉墨，让后排守军交叉支援。', spacing: .39, hpBonus: 6,
+    { name: '三汊合潮', threat: '重敌在前缠斗，潜影从侧面绕后', tactic: '稳住前排，并让后排互相支援，避免潜影落到孤立的守军身上。', spacing: .39, hpBonus: 6,
       order: [[2,'heavy'],[0,'shade'],[1,'swarm'],[2,'scout'],[0,'shade'],[1,'heavy'],[0,'swarm'],[2,'heavy'],
         [1,'scout'],[0,'heavy'],[2,'scout'],[1,'swarm'],[0,'shade'],[2,'swarm']] },
-    { name: '伏潮叩关', threat: '伏潮墨兽直扑中路，破甲后冲锋更快', tactic: '集中主力处理首领，用硬前排和减速稳住中路，守住两侧的潜影与重敌。', spacing: .40, hpBonus: 6,
+    { name: '伏潮叩关', threat: '伏潮墨兽冲进军阵，半血后提速', tactic: '用高耐久前排拖住首领，让转职后的主力和减速在后面接上。', spacing: .40, hpBonus: 6,
       order: [[1,'scout'],[0,'heavy'],[2,'shade'],[1,'boss'],[2,'swarm'],[0,'scout'],[1,'swarm'],[2,'shade'],
         [0,'heavy'],[2,'scout'],[1,'scout'],[0,'swarm'],[2,'heavy']] },
   ];
@@ -131,28 +137,50 @@
     ['bell','sash','talisman'], ['inkstone','sash','stone'], ['stone','bell','inkstone','sash','talisman'],
   ];
   const GORGE_WAVES = [
-    { name: '索径试锋', threat: '折锋客从左入峡，转向中路', tactic: '把岩卫放在中路截住折锋客，让水祝减速。敌情数字按敌军最终到达的路线计算。',
+    { name: '索径试锋', threat: '折锋客入峡后会横移，向场中央汇合', tactic: '让岩卫先行截住合流的敌军，水祝在后面叠减速。',
       spacing: .68, hpBonus: 0, order: [[0,'raider',1],[1,'scout'],[2,'scout'],[0,'raider',1],[0,'scout'],[2,'scout'],[2,'raider',1]] },
-    { name: '双索夺道', threat: '折锋客转往左路，右路潜影绕后', tactic: '补左前排，同时在右后排留一名守军。',
+    { name: '双索夺道', threat: '折锋客向左侧汇聚，潜影从另一侧贴近后排', tactic: '前排靠近折锋客，另一侧安排后排接应潜影。',
       spacing: .49, hpBonus: 1, order: [[1,'raider',0],[2,'shade'],[0,'scout'],[1,'raider',0],[1,'scout'],[2,'shade'],
         [2,'raider',1],[1,'scout'],[2,'shade'],[1,'raider',0]] },
-    { name: '夹壁沉砚', threat: '披砚兽从中路入场，折向右路，左路墨螟成群', tactic: '让单体主力守右路，再用焰师的溅射清左路。',
+    { name: '夹壁沉砚', threat: '披砚兽横移到侧翼，墨螟从另一边压来', tactic: '用单体主力对付披砚兽，让焰师吸引并清理聚在一起的墨螟。',
       spacing: .48, hpBonus: 3, order: [[0,'swarm'],[1,'elite',2],[0,'swarm'],[0,'swarm'],[0,'raider',1],[2,'heavy'],
         [0,'swarm'],[1,'raider',2],[1,'scout'],[0,'swarm'],[2,'scout']] },
-    { name: '回风合围', threat: '左右两侧重敌汇入中路，潜影沿左侧绕后', tactic: '中前排会连续承伤，给岩卫配盾或让水祝支援。左后排留人拦潜影。',
+    { name: '回风合围', threat: '重敌在军阵中央合围，潜影从侧翼绕后', tactic: '给前排岩卫配盾或安排水祝治疗，把耐打的后排放到潜影过来的方向。',
       spacing: .40, hpBonus: 5, order: [[2,'heavy',1],[0,'shade'],[0,'raider',1],[2,'scout'],[0,'heavy',1],[0,'shade'],
         [1,'swarm'],[2,'raider',1],[1,'heavy'],[2,'scout'],[0,'shade'],[2,'swarm'],[1,'raider',2]] },
-    { name: '石魁横峡', threat: '石魁从左路横穿到右路，半血后破甲冲锋', tactic: '让擅打重敌的主力覆盖右路，给左路潜影留一个后排拦截点。',
+    { name: '石魁横峡', threat: '石魁横穿军阵，半血后破甲冲锋', tactic: '把擅打重敌的主力摆在石魁最终接近的一侧，留后排守军拦潜影。',
       spacing: .42, hpBonus: 4, order: [[1,'scout'],[2,'raider',1],[0,'shade'],[0,'gorgeBoss',2],[1,'swarm'],[1,'heavy'],
         [0,'shade'],[2,'swarm'],[0,'raider',1],[0,'scout'],[2,'raider',1],[2,'heavy'],[0,'shade'],[1,'scout']] },
   ];
+  const LANTERN_WAVES = [
+    { name: '引灯入关', threat: '引灯使为前方游墨挡伤', tactic: '用焰师同时烧到游墨和身后的引灯使。',
+      spacing: .56, hpBonus: 0, order: [[1,'scout'],[1,'lantern'],[0,'scout'],[2,'scout'],[1,'scout'],[0,'scout'],
+        [2,'swarm'],[1,'swarm']] },
+    { name: '双灯并进', threat: '沉墨和潜影从两侧来袭，近处的引灯使为它们挡伤', tactic: '用岩卫拖住沉墨，穿云和漫焰可以击中后方的引灯使。',
+      spacing: .43, hpBonus: 1, order: [[0,'heavy'],[0,'lantern'],[2,'shade'],[2,'lantern'],[1,'scout'],[0,'scout'],
+        [1,'swarm'],[2,'shade'],[2,'swarm'],[1,'swarm'],[0,'scout']] },
+    { name: '重甲映灯', threat: '披砚兽身后有两名引灯使，潜影从另一侧来袭', tactic: '护盾破掉约 2.4 秒后恢复。用溅射削弱引灯使，趁盾破打披砚兽。',
+      spacing: .39, hpBonus: 3, order: [[0,'elite'],[0,'lantern'],[1,'scout'],[2,'shade'],[2,'lantern'],[0,'lantern'],
+        [1,'swarm'],[1,'swarm'],[2,'scout'],[0,'heavy'],[1,'scout'],[2,'swarm']] },
+    { name: '群螟逐灯', threat: '引灯使紧跟成群的墨螟', tactic: '用穿云和漫焰削薄敌群，同时打到墨螟身后的引灯使。',
+      spacing: .30, hpBonus: 3, order: [[0,'swarm'],[1,'swarm'],[0,'lantern'],[2,'swarm'],[1,'swarm'],[1,'lantern'],
+        [2,'swarm'],[2,'lantern'],[0,'swarm'],[1,'swarm'],[2,'swarm'],[0,'swarm'],[0,'lantern'],[2,'swarm'],
+        [1,'swarm'],[0,'scout'],[2,'swarm']] },
+    { name: '照夜叩关', threat: '照夜将居中推进，能得到更远处引灯使的护盾', tactic: '先清引灯使，用岩卫和减速留住照夜将。首领半血后破甲提速。',
+      spacing: .36, hpBonus: 4, order: [[0,'scout'],[2,'shade'],[1,'lanternBoss'],[0,'lantern'],[2,'lantern'],[1,'swarm'],
+        [0,'heavy'],[2,'swarm'],[1,'lantern'],[0,'swarm'],[2,'scout'],[1,'heavy'],[2,'lantern'],[0,'scout'],[2,'swarm']] },
+  ];
   const CHAPTERS = [
-    { id: 'wudu', name: '雾渡', image: 'assets/pass.webp', note: '守三路，迎战伏潮墨兽。', waves: WAVES, stores: STORES,
+    { id: 'wudu', name: '雾渡', image: 'assets/pass.webp', note: '稳住军阵，迎战伏潮墨兽。', waves: WAVES, stores: STORES,
       starters: [[1, 'mountain'], [4, 'wind']] },
     { id: 'gorge', name: '回风峡', image: 'assets/gorge.webp', note: '敌军会横穿峡谷，按它们的去向布阵。', waves: GORGE_WAVES,
       stores: [['stone','inkstone','bell'], ['sash','bell','stone'], ['talisman','inkstone','sash'],
         ['stone','sash','talisman'], ['stone','bell','inkstone','sash','talisman']],
       starters: [[1, 'mountain'], [4, 'water']] },
+    { id: 'lantern', name: '照夜关', image: 'assets/lantern-pass.webp', note: '击破引灯使的护盾，再迎战照夜将。', waves: LANTERN_WAVES,
+      stores: [['inkstone','bell','stone'], ['bell','sash','stone'], ['talisman','inkstone','stone'],
+        ['inkstone','sash','bell'], ['stone','bell','inkstone','sash','talisman']],
+      starters: [[1, 'mountain'], [4, 'fire']] },
   ];
 
   function chapterFor(state) {
@@ -571,9 +599,11 @@
     };
   }
 
+  function fieldDepth(cell) { return cell < 3 ? .61 : .79; }
+
   function makeDefender(state, cell, attackAt) {
     const profile = combatProfile(state, cell);
-    return profile && { ...profile, maxHp: profile.hp, maxShield: profile.shield, attackAt, attacks: 0 };
+    return profile && { ...profile, x: cell % 3, depth: fieldDepth(cell), maxHp: profile.hp, maxShield: profile.shield, attackAt, attacks: 0 };
   }
 
   function startBattle(state) {
@@ -587,6 +617,7 @@
       const hp = Math.max(1, Math.round((base.hp + (base.boss ? 0 : wave.hpBonus)) * hpScale));
       const hit = base.boss ? base.hit : Math.max(1, Math.round(base.hit * damageScale));
       return { ...base, id, lane, kind, hp, maxHp: hp, hit, damage: base.damage * damageScale,
+        ...(base.wardMax ? { wardHp: base.wardMax, wardRefillAt: 0 } : {}),
         ...(turnTo === undefined ? {} : { origin: lane, turnTo }),
         progress: 0, slowUntil: 0, strikeAt: 0,
         spawnAt: Math.round((.30 + id * wave.spacing) * TICKS) };
@@ -639,7 +670,7 @@
     const killed = battle.defeated - before;
     event.strikeCount = targets.length;
     if (killed) event.strikeKills = killed;
-    const hits = targets.map(({ id, lane, progress }) => ({ id, lane, progress }));
+    const hits = targets.map(hitPosition);
     state.events.push({ type: 'surge-strike', kind, hits, killed });
     battle.enemies = targets.filter(enemy => enemy.hp > 0);
   }
@@ -742,10 +773,37 @@
     }
   }
 
+  function wardSource(state, enemy) {
+    if (state.chapter !== 'lantern' || !state.battle || enemy.kind === 'lantern' || enemy.hp <= 0) return null;
+    const targetLane = pathLane(enemy);
+    const width = enemy.kind === 'lanternBoss' ? 1.55 : 1.05;
+    let source = null;
+    let closest = Infinity;
+    for (const lantern of state.battle.enemies) {
+      if (lantern.kind !== 'lantern' || lantern.hp <= 0 || !(lantern.wardHp > 0)) continue;
+      const distance = enemy.progress - lantern.progress;
+      if (distance < 0 || distance > LANTERN_WARD_REACH || distance >= closest
+        || Math.abs(pathLane(lantern) - targetLane) > width) continue;
+      source = lantern;
+      closest = distance;
+    }
+    return source;
+  }
+
   function hurt(state, enemy, damage, cell) {
     if (enemy.hp <= 0) return;
     const before = enemy.hp;
-    enemy.hp = Math.max(0, enemy.hp - Math.max(.45, damage - (enemy.armor || 0)));
+    let incoming = Math.max(.45, damage - (enemy.armor || 0));
+    const lantern = wardSource(state, enemy);
+    if (lantern) {
+      const amount = Math.min(lantern.wardHp, incoming * LANTERN_WARD_FRACTION);
+      lantern.wardHp -= amount;
+      incoming -= amount;
+      const broken = lantern.wardHp === 0;
+      if (broken) lantern.wardRefillAt = state.battle.tick + LANTERN_WARD_REFILL;
+      state.events.push({ type: 'lantern-ward', lantern: hitPosition(lantern), target: hitPosition(enemy), amount, broken });
+    }
+    enemy.hp = Math.max(0, enemy.hp - incoming);
     if (cell !== null) state.battle.dealt[cell] += before - enemy.hp;
     if (enemy.hp === 0) {
       state.defeated++;
@@ -768,7 +826,7 @@
 
   function neighborsAt(enemies, target, reach) {
     return enemies.filter(enemy => enemy !== target && enemy.hp > 0
-      && Math.abs(enemy.lane - target.lane) <= 1 && Math.abs(enemy.progress - target.progress) < reach);
+      && Math.abs(pathLane(enemy) - pathLane(target)) <= 1.05 && Math.abs(enemy.progress - target.progress) < reach);
   }
 
   function enemyPosition({ lane, progress, origin, turnTo }) {
@@ -821,7 +879,7 @@
     const { defenders } = state.battle;
     let to = -1;
     for (const [index, ally] of defenders.entries()) {
-      if (!ally || ally.hp <= 0 || Math.abs(index % 3 - cell % 3) > 1) continue;
+      if (!ally || ally.hp <= 0 || Math.abs(ally.x - actor.x) > 1.18) continue;
       const cap = ally.overflowLimit ?? ally.maxShield + 4;
       if (ally.hp === ally.maxHp && (!vessel || ally.shield >= cap)) continue;
       const current = defenders[to];
@@ -843,16 +901,66 @@
     state.events.push({ type: 'ward', cell, targets: [{ cell: to, amount: shield }], gear: 'sash' });
   }
 
+  function stepToward(value, aim, step) {
+    return value + Math.sign(aim - value) * Math.min(step, Math.abs(aim - value));
+  }
+
+  function moveDefenders(state) {
+    const { defenders, enemies } = state.battle;
+    const claims = new Map();
+    for (const [cell, actor] of defenders.entries()) {
+      if (!actor || actor.hp <= 0) continue;
+      const home = cell % 3;
+      const front = cell < 3;
+      const depth = fieldDepth(cell);
+      actor.x ??= home;
+      actor.depth ??= depth;
+      let target;
+      let priority = -Infinity;
+      for (const enemy of enemies) {
+        if (enemy.hp <= 0 || enemy.progress < (front ? .16 : .32) || front && enemy.flank) continue;
+        const x = pathLane(enemy);
+        const score = enemy.progress - Math.abs(home - x) * .14
+          - (front ? (claims.get(enemy.id) ?? 0) * .22 : 0) + (!front && enemy.flank ? .15 : 0);
+        if (score > priority) { target = enemy; priority = score; }
+      }
+      let nextX = home;
+      let nextDepth = depth;
+      if (target) {
+        if (front) claims.set(target.id, (claims.get(target.id) ?? 0) + 1);
+        const intercepting = front || target.flank || target.progress >= .66;
+        nextX = home + (pathLane(target) - home) * (intercepting ? .73 : .28);
+        if (front) nextDepth = Math.max(.48, Math.min(.64, target.progress + .09));
+        else if (intercepting) nextDepth = .78;
+      }
+      actor.moving = Math.abs(actor.x - nextX) > .014 || Math.abs(actor.depth - nextDepth) > .002;
+      actor.x = stepToward(actor.x, nextX, front ? .038 : .033);
+      actor.depth = stepToward(actor.depth, nextDepth, front ? .0048 : .003);
+    }
+  }
+
+  function canReach(actor, cell, enemy, horizontal) {
+    if (actor.kind === 'mountain') {
+      return horizontal <= .70 && Math.abs(actor.depth - enemy.progress) <= .18 + (.43 - actor.reach);
+    }
+    const width = actor.kind === 'wind' ? 1.94 : 1.55;
+    return horizontal <= width + actor.range * .19
+      && enemy.progress >= Math.max(.025, actor.reach + actor.depth - fieldDepth(cell));
+  }
+
   function fireDefenders(state) {
     const { defenders, enemies, tick } = state.battle;
     for (let i = 0; i < defenders.length; i++) {
       const actor = defenders[i];
       if (!actor || actor.hp <= 0 || tick < actor.attackAt) continue;
-      const lane = i % 3;
-      const target = enemies.reduce((closest, enemy) => {
-        if (enemy.hp <= 0 || enemy.progress < actor.reach || Math.abs(enemy.lane - lane) > actor.range) return closest;
-        return !closest || enemy.progress > closest.progress ? enemy : closest;
-      }, null);
+      let target;
+      let priority = -Infinity;
+      for (const enemy of enemies) {
+        const horizontal = Math.abs(pathLane(enemy) - actor.x);
+        if (enemy.hp <= 0 || !canReach(actor, i, enemy, horizontal)) continue;
+        const score = enemy.progress - horizontal * .045;
+        if (score > priority) { target = enemy; priority = score; }
+      }
       if (!target) continue;
       actor.attackAt = tick + actor.interval;
       actor.attacks++;
@@ -896,18 +1004,24 @@
     const { enemies, defenders, tick, leaks, laneDamage } = state.battle;
     for (const enemy of enemies) {
       if (enemy.hp <= 0) continue;
-      const front = defenders[enemy.lane];
-      const back = defenders[3 + enemy.lane];
-      const useFront = !enemy.flank && front?.hp > 0;
-      const blocking = useFront ? front : back;
-      const contact = useFront ? .61 : .79;
-      if (blocking?.hp > 0 && enemy.progress >= contact) {
+      const x = pathLane(enemy);
+      let cell = -1;
+      let closest = Infinity;
+      for (const [index, actor] of defenders.entries()) {
+        if (!actor || actor.hp <= 0 || enemy.flank && index < 3) continue;
+        const depth = enemy.progress - actor.depth;
+        const horizontal = Math.abs(actor.x - x);
+        if (depth < -.045 || depth > .09 || horizontal > .66) continue;
+        const distance = horizontal + Math.abs(depth) * 4;
+        if (distance < closest) { cell = index; closest = distance; }
+      }
+      const blocking = defenders[cell];
+      if (blocking) {
         if (enemy.strikeAt <= tick) {
           enemy.strikeAt = tick + (enemy.heavy ? 28 : 23);
           const damage = Math.max(.65, enemy.damage - blocking.armor);
           const absorbed = Math.min(blocking.shield, damage);
           const before = blocking.hp;
-          const cell = enemy.lane + (useFront ? 0 : 3);
           blocking.shield -= absorbed;
           blocking.hp = Math.max(0, blocking.hp - (damage - absorbed));
           state.events.push({ type: 'enemy-strike', cell, ...hitPosition(enemy),
@@ -959,6 +1073,15 @@
         state.events.push({ type: enemy.boss ? 'boss-arrival' : 'elite-arrival', name: enemy.name, ...enemyPosition(enemy) });
       }
     }
+    if (state.chapter === 'lantern') {
+      for (const enemy of battle.enemies) {
+        if (enemy.wardRefillAt > 0 && enemy.wardRefillAt <= battle.tick) {
+          enemy.wardHp = enemy.wardMax;
+          enemy.wardRefillAt = 0;
+        }
+      }
+    }
+    moveDefenders(state);
     fireDefenders(state);
     walkEnemies(state);
     battle.enemies = battle.enemies.filter(enemy => enemy.hp > 0);
@@ -997,7 +1120,7 @@
 
   globalThis.InkPassRules = { TICKS, MAX_GATE, START_GOLD, CORE_AFTER, MID_WAVE, PROMOTION_XP, REROLL_COST,
     SOUL_CAP, STREAK_TARGET, SURGE_GUARD_CAP, KINDS, MARKS, CORES, GILDED, GEAR, RELICS, ENEMIES, WAVES, CHAPTERS,
-    chapterFor, waveFor, pathLane, CROSSING_START, CROSSING_END,
+    chapterFor, waveFor, pathLane, fieldDepth, wardSource, CROSSING_START, CROSSING_END,
     DIFFICULTY_PRESETS, DIFFICULTY_LIMITS, normalizeDifficulty, createGame, groupsFor, nearMisses, runeWeights,
     market, spinPrice, canNudge, nudgePrice, nudgePreview, canHoldColumn,
     coreOffer, coreReady, canPromote, experienceFrom, feedResult, canGild, surgeAvailable, canSurge, surgePrice, surgeCell,

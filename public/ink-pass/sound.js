@@ -103,6 +103,21 @@
         voice(295, time, .106, .080, 'triangle', .002, 151, impactMix);
       },
     },
+    'lantern-ward': {
+      cooldown: .16,
+      impact(time) {
+        voice(586, time, .146, .069, 'sine', .003, 492, impactMix);
+        voice(1360, time + .006, .066, .030, 'sine', .002, 1130, impactMix);
+      },
+    },
+    'lantern-crack': {
+      cooldown: .23,
+      impact(time) {
+        strikeNoise(time, { frequency: 2670, duration: .072, volume: .103, resonance: .69 });
+        strikeNoise(time + .024, { frequency: 1540, duration: .082, volume: .071 });
+        voice(605, time + .006, .193, .076, 'triangle', .002, 198, impactMix);
+      },
+    },
     'hit-enemy': {
       cooldown: .09,
       impact(time) {

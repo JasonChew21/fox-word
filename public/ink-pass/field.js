@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const { KINDS, PROMOTION_XP, waveFor, pathLane, CROSSING_START, CROSSING_END } = globalThis.InkPassRules;
+  const { KINDS, PROMOTION_XP, waveFor, pathLane, fieldDepth, wardSource, CROSSING_START, CROSSING_END } = globalThis.InkPassRules;
   const WIDTH = 360;
   const HEIGHT = 640;
   const PREP_GROUND = 372;
@@ -15,6 +15,7 @@
   const paleGold = '#f7dfa0';
   const jade = { deep: '#133d31', mineral: '#2e8b57', edge: '#3b9c73' };
   const lacquer = { deep: '#541e21', mineral: '#c83e2b', edge: '#aa2925', blue: '#2a5caa' };
+  const lanternInk = { dark: '#293d35', jade: '#719782', amber: '#d3a65c', light: '#edd293' };
   const skillInk = {
     mountain: { dark: '#4b3930', pigment: '#85633f', light: '#e0ae63' },
     wind: { dark: '#263c35', pigment: '#496f59', light: '#f4d68e' },
@@ -168,10 +169,12 @@
     swarm: { art: 4, sprite: 4, width: .77, height: .91, stride: 104, leap: 3.1, wake: '#4c403650', tail: 7 },
     boss: { art: 5, sprite: 5, width: 1.24, height: 1.05, stride: 49, leap: 1.4, wake: '#793b3260', tail: 15 },
     raider: { art: 1, sprite: 4, width: .89, height: .96, stride: 95, leap: 1.9, wake: '#365e5c62', tail: 17 },
+    lantern: { art: 0, sprite: 4, width: .77, height: 1.06, stride: 57, leap: 1.45, wake: '#79815f68', tail: 14 },
+    lanternBoss: { art: 5, sprite: 5, width: 1.13, height: 1.08, stride: 43, leap: .92, wake: '#8b6c4c82', tail: 19 },
   };
   const durations = {
     attack: .35, 'enemy-strike': .32, 'gear-impact': .43, vanish: .48, down: .45, breach: .60, place: .56, feed: .76, promote: .89,
-    gild: 1.02, ward: .89, heal: .67, block: .33, recruit: .44,
+    gild: 1.02, ward: .89, 'lantern-ward': .32, heal: .67, block: .33, recruit: .44,
     'elite-arrival': .92, 'boss-arrival': 1.10, frenzy: .78, 'surge-strike': .78,
   };
   const surgeLead = .045;
@@ -394,44 +397,30 @@
     paint.scale(texture.width / WIDTH, texture.height / height);
     paint.lineCap = 'round';
     paint.lineJoin = 'round';
-    const routes = new Path2D();
-    for (let lane = 0; lane < 3; lane++) {
-      const start = road(lane, 0, battle);
-      routes.moveTo(start.x, start.y);
-      for (let i = 1; i <= 32; i++) {
-        const point = road(lane, i / 32, battle);
-        routes.lineTo(point.x, point.y);
-      }
+    const dust = paint.createRadialGradient(180, height * .68, 14, 180, height * .68, 160);
+    dust.addColorStop(0, '#e4d7b941');
+    dust.addColorStop(.62, '#d3c2a025');
+    dust.addColorStop(1, '#ad997100');
+    paint.fillStyle = dust;
+    paint.fillRect(0, 0, WIDTH, height);
+    for (let index = 0; index < 34; index++) {
+      const progress = .20 + index / 44;
+      const horizontal = 1 + Math.sin(index * 2.40) * (1.03 + .18 * progress);
+      const { x, y } = road(horizontal, progress, battle);
+      const length = 2.5 + index % 6;
+      paint.beginPath();
+      paint.moveTo(x - length, y + 1);
+      paint.quadraticCurveTo(x, y - 1.8, x + length, y - .2);
+      paint.strokeStyle = index % 3 === 0 ? '#72614a47' : '#8a755234';
+      paint.lineWidth = index % 3 === 0 ? .8 : .58;
+      paint.stroke();
     }
-
-    const dust = paint.createLinearGradient(0, battle ? 103 : 120, 0, battle ? 478 : 350);
-    dust.addColorStop(0, '#c6b99a03');
-    dust.addColorStop(.34, '#d9caae45');
-    dust.addColorStop(.76, '#eadabd70');
-    dust.addColorStop(1, '#d1b99519');
-    paint.strokeStyle = dust;
-    paint.lineWidth = 34;
-    paint.stroke(routes);
-
-    for (let lane = 0; lane < 3; lane++) {
-      [.23, .36, .46, .54, .66, .74, .85, .92, .97].forEach((progress, index) => {
-        const { x, y } = road(lane, progress, battle);
-        const drift = Math.sin(index * 3.28 + lane * 2.19) * (7 + progress * 8);
-        const length = 3 + (index + lane * 2) % 5;
-        paint.beginPath();
-        paint.moveTo(x + drift - length, y + 1);
-        paint.quadraticCurveTo(x + drift, y - 1.8, x + drift + length, y - .2);
-        paint.strokeStyle = index % 3 === 0 ? '#72614a52' : '#8a755243';
-        paint.lineWidth = index % 3 === 0 ? .9 : .58;
-        paint.stroke();
-      });
-    }
-
-    (battle ? battleCells : cells).forEach((cell, index) => stone(paint, cell, index));
+    if (!battle) cells.forEach((cell, index) => stone(paint, cell, index));
     return texture;
   }
 
   function silhouette(enemy) {
+    if (enemy.kind === 'lantern' || enemy.kind === 'lanternBoss') return silhouettes[enemy.kind];
     if (enemy.boss) return silhouettes.boss;
     if (enemy.kind === 'raider') return silhouettes.raider;
     if (enemy.elite) return silhouettes.elite;
@@ -453,9 +442,11 @@
     gildedForms.src = 'assets/gilded-forms.webp';
     const enemyAtlas = new Image();
     enemyAtlas.src = 'assets/enemies.webp';
-    const gorgeArt = { raider: new Image(), gorgeBoss: new Image() };
-    gorgeArt.raider.src = 'assets/raider.webp';
-    gorgeArt.gorgeBoss.src = 'assets/gorge-boss.webp';
+    const enemyArt = { raider: new Image(), gorgeBoss: new Image(), lantern: new Image(), lanternBoss: new Image() };
+    enemyArt.raider.src = 'assets/raider.webp';
+    enemyArt.gorgeBoss.src = 'assets/gorge-boss.webp';
+    enemyArt.lantern.src = 'assets/lantern-carrier.webp';
+    enemyArt.lanternBoss.src = 'assets/lantern-boss.webp';
     const ground = [terrainTexture(canvas, false), terrainTexture(canvas, true)];
     const paintedAtlases = new Map();
     const cleanBows = new Map();
@@ -750,7 +741,8 @@
     function drawEnemy(enemy, x, y, time, animate) {
       const style = silhouette(enemy);
       const progress = clamp(enemy.progress);
-      const unique = gorgeArt[enemy.kind]?.naturalWidth ? gorgeArt[enemy.kind] : null;
+      const art = enemyArt[enemy.kind];
+      const unique = art?.complete && art.naturalWidth ? art : null;
       const illustrated = enemyAtlas.complete && enemyAtlas.naturalWidth > 0;
       const approachScale = illustrated ? .78 + progress * (enemy.boss ? .38 : .47) : .70 + progress * .33;
       const size = enemy.size * approachScale;
@@ -823,10 +815,68 @@
           ctx.fillStyle = '#f9db9f';
           ctx.fillRect(x - 36.25, y + 1.75, 1.5, 2);
         }
-      } else if (enemy.elite || enemy.hp < enemy.maxHp) {
+      } else if (enemy.elite || enemy.wardMax > 0 || enemy.hp < enemy.maxHp) {
         bar(x, y, enemy.elite ? 42 : enemy.size * .46, enemy.elite ? 4 : 2.4,
           enemy.hp / enemy.maxHp, enemy.elite ? '#8d6235' : '#a14a38');
       }
+      if (enemy.wardMax > 0) {
+        const width = enemy.elite ? 42 : enemy.size * .46;
+        bar(x, y + (enemy.elite ? 6 : 4.5), width, 1.6, enemy.wardHp / enemy.wardMax, lanternInk.amber);
+      }
+    }
+
+    function lanternThread(from, to) {
+      const x = from.x;
+      const y = from.y - from.enemy.size * .43;
+      const endX = to.x - 5;
+      const endY = to.y - 8;
+      const bend = Math.abs(endX - x) < 24 ? -19 : -4;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo((x + endX) / 2 + bend, (y + endY) / 2 - 8, endX, endY);
+      stroke(lanternInk.dark, 3.8, .74);
+      stroke(lanternInk.jade, 1.95, .81);
+      ctx.setLineDash([7, 3, 1, 3]);
+      stroke(lanternInk.light, .91, .85);
+      ctx.setLineDash([]);
+    }
+
+    function lanternRim({ x, y, enemy }) {
+      const breadth = enemy.size * (.36 + clamp(enemy.progress) * .12);
+      const top = y - breadth * .85;
+      ctx.beginPath();
+      ctx.moveTo(x - breadth * .83, top + 3);
+      ctx.bezierCurveTo(x - breadth * 1.34, y - 7, x - breadth * .56, y + 2, x, y + 5);
+      ctx.bezierCurveTo(x + breadth * .61, y + 2, x + breadth * 1.24, y - 7, x + breadth * .94, top);
+      stroke(lanternInk.dark, 4, .72);
+      stroke(lanternInk.jade, 2.35, .88);
+      stroke(lanternInk.amber, 1, .94);
+    }
+
+    function lanternImpact({ target, origin, hit, broken, amount, lantern }, p, actors) {
+      const { x, y } = hit ?? target;
+      const height = y - (hit?.height ?? 9);
+      const fade = (1 - p) ** 1.7;
+      const reach = 10 + Math.min(7, amount * .42) + 11 * Math.sqrt(p);
+      ctx.beginPath();
+      ctx.ellipse(x, height, reach, reach * .47, -.15, .10, Math.PI * 1.38);
+      stroke(lanternInk.dark, 4.9, fade * .86);
+      stroke(lanternInk.amber, 2.6, fade);
+      ctx.beginPath();
+      ctx.ellipse(x, height, reach * .78, reach * .38, -.15, .31, Math.PI * .96);
+      stroke(lanternInk.light, 1.1, fade);
+      if (!broken) return;
+
+      const source = actors.get(lantern.id) ?? origin;
+      const seamX = source.x + 6;
+      const seamY = source.y - (source.enemy?.size ?? 44) * .40;
+      trace(ctx, [[seamX - 5, seamY - 13], [seamX + 2, seamY - 4], [seamX - 3, seamY + 1],
+        [seamX + 4, seamY + 6], [seamX + 2, seamY + 12]]);
+      stroke(lanternInk.dark, 4, fade);
+      stroke(lanternInk.light, 1.9, fade);
+      trace(ctx, [[seamX - 2, seamY + 2], [seamX - 8, seamY + 5], [seamX - 12, seamY + 2]]);
+      stroke(lanternInk.amber, 1.25, fade);
+      scatter(seamX, seamY, 9 + 13 * p, p, lanternInk.amber, 6);
     }
 
     function guardMark(x, y, front, color, strength) {
@@ -1240,6 +1290,10 @@
         wash(x, y + 2, size * .37, 6.2, '#7b353564');
       }
       wash(x, y + 2.6, size * .29, 3.7, '#44372d55');
+      if (current?.moving && standing && animate) {
+        const drift = (time * 3.8 + cell * .27) % 1;
+        wash(x + (cell % 2 ? -1 : 1) * drift * 13, y + drift * 4, 2.5 + 4 * drift, 1.6, '#78684e3f');
+      }
       const mantleX = x + pose.shoulder * size * .68;
       const mantleY = y + (1 - height) * size * .57;
       if (standing) {
@@ -1273,8 +1327,18 @@
       if (standing) insignia(x, y, size, unit, kind, battle);
     }
 
+    function combatPoint(cell, battle) {
+      const base = battleCells[cell];
+      const unit = battle?.defenders?.[cell];
+      if (!unit || !Number.isFinite(unit.x) || !Number.isFinite(unit.depth)) return base;
+      return { x: columns[1] + (unit.x - 1) * 98, y: base.y + (unit.depth - fieldDepth(cell)) * 402 };
+    }
+
     function actorPoint(cell, positions, time, animate) {
-      const point = positions[cell];
+      const point = positions === battleCells ? combatPoint(cell, lastBattle) : positions[cell];
+      if (positions === battleCells && animate && lastBattle?.defenders?.[cell]?.moving) {
+        return { x: point.x, y: point.y - Math.abs(Math.sin(time * 15 + cell * 1.2)) * 2.4 };
+      }
       const move = moves[cell];
       if (!animate || move?.positions !== positions) return point;
       const p = clamp((time - move.time) / .25);
@@ -1299,16 +1363,54 @@
       return visible.values();
     }
 
+    function showWardUntilContact(enemies, time) {
+      const pending = new Map();
+      for (const effect of effects) {
+        if (effect.type !== 'lantern-ward' || effect.time <= time) continue;
+        const id = effect.lantern.id;
+        pending.set(id, (pending.get(id) ?? 0) + effect.amount);
+      }
+      if (!pending.size) return enemies;
+      return enemies.map(enemy => {
+        const held = pending.get(enemy.id);
+        if (!held) return enemy;
+        return { ...enemy, wardHp: Math.min(enemy.wardMax, enemy.wardHp + held), wardRefillAt: 0 };
+      });
+    }
+
     function soldiers(state, enemies, time, animate, battle) {
       const positions = battle ? battleCells : cells;
       const actors = state.army.flatMap((unit, cell) => unit ? [{ ...actorPoint(cell, positions, time, animate), unit, cell }] : []);
+      const lanternBattle = battle && state.chapter === 'lantern';
+      const enemyActors = lanternBattle ? new Map() : null;
       for (const enemy of enemies) {
-        actors.push({ ...enemyPoint(enemy, battle), enemy });
+        const actor = { ...enemyPoint(enemy, battle), enemy };
+        actors.push(actor);
+        enemyActors?.set(enemy.id, actor);
+      }
+      const protectedActors = [];
+      if (enemyActors && wardSource) {
+        const wardState = { ...state, battle: { ...state.battle, enemies } };
+        for (const actor of enemyActors.values()) {
+          const source = wardSource(wardState, actor.enemy);
+          const from = enemyActors.get(source?.id);
+          if (!from) continue;
+          lanternThread(from, actor);
+          protectedActors.push(actor);
+        }
       }
       actors.sort((a, b) => a.y - b.y);
       for (const actor of actors) {
         if (actor.unit) drawDefender(actor, state, time, animate, battle);
         else actor.vitalsY = drawEnemy(actor.enemy, actor.x, actor.y, time, animate);
+      }
+      if (enemyActors) {
+        for (const actor of protectedActors) lanternRim(actor);
+        for (const effect of effects) {
+          if (effect.type !== 'lantern-ward') continue;
+          const p = effectFrame(effect, time, animate);
+          if (p !== undefined) lanternImpact(effect, p, enemyActors);
+        }
       }
       let boss;
       for (const actor of actors) {
@@ -2481,16 +2583,16 @@
 
     const overlays = { attack: strike, 'enemy-strike': enemyStrike, vanish: inkBurst, feed: feedOrb, promote: promotion, gild: gilding,
       ward, heal: healing, block, recruit: reveal, 'surge-strike': surgeStrike, 'gear-impact': shieldCounter };
-    const stillFrames = { place: .40, feed: .73, promote: .30, gild: .36, ward: .44, 'enemy-strike': .24,
+    const stillFrames = { place: .40, feed: .73, promote: .30, gild: .36, ward: .44, 'lantern-ward': .26, 'enemy-strike': .24,
       heal: .44, block: .42, vanish: .31, breach: .32, 'gear-impact': .30, 'elite-arrival': .36, 'boss-arrival': .38,
       frenzy: .40, 'surge-strike': .40 };
 
     function shieldChanges(battle, time) {
-      for (const [cell, point] of battleCells.entries()) {
+      for (const cell of battleCells.keys()) {
         const unit = battle?.defenders[cell];
         const shield = unit?.shield ?? 0;
         if (battle === lastBattle && unit?.hp > 0 && shield < lastShields[cell]) {
-          effects.push({ type: 'block', ...point, battle: true, time, duration: durations.block });
+          effects.push({ type: 'block', ...combatPoint(cell, battle), battle: true, time, duration: durations.block });
         }
         lastShields[cell] = shield;
       }
@@ -2557,7 +2659,8 @@
         }
       }
       effects.length = active;
-      const enemies = [...presentedEnemies(state.battle?.enemies ?? [], time, animate)];
+      let enemies = [...presentedEnemies(state.battle?.enemies ?? [], time, animate)];
+      if (animate && battle && state.chapter === 'lantern') enemies = showWardUntilContact(enemies, time);
       ctx.save();
       if (recoil) ctx.translate(recoil, -Math.abs(recoil) * .43);
       ctx.drawImage(ground[Number(battle)], 0, 0, WIDTH, battle ? BATTLE_GROUND : PREP_GROUND);
@@ -2575,7 +2678,7 @@
       }
       soldiers(state, enemies, time, animate, battle);
       for (const effect of effects) {
-        if (Object.hasOwn(arrivals, effect.type) || effect.type === 'place') continue;
+        if (Object.hasOwn(arrivals, effect.type) || effect.type === 'place' || effect.type === 'lantern-ward') continue;
         const p = effectFrame(effect, time, animate);
         if (p !== undefined) (overlays[effect.type] || impact)(effect, p, animate);
       }
@@ -2737,7 +2840,7 @@
       let attack = null;
       for (const event of events) {
         const { type, cell } = event;
-        const tile = positions[cell];
+        const tile = positions[cell] && actorPoint(cell, positions, time, false);
         if (type === 'move' && tile && positions[event.from]) {
           const origin = actorPoint(event.from, positions, time, !reduced.matches);
           const other = actorPoint(cell, positions, time, !reduced.matches);
@@ -2774,10 +2877,20 @@
             cue: 'gear-guard', cueAt: time });
           continue;
         }
+        if (type === 'lantern-ward' && battle) {
+          const target = enemyPoint(event.target, battle);
+          const origin = enemyPoint(event.lantern, battle);
+          if (!target || !origin) continue;
+          const hit = currentHits.find(hit => hit.id === event.target.id);
+          const contactAt = hit?.contactAt ?? time;
+          effects.push({ ...event, target, origin, hit, time: contactAt, recordedAt: time, battle,
+            duration: event.broken ? .47 : durations[type], cue: event.broken ? 'lantern-crack' : type, cueAt: contactAt });
+          continue;
+        }
         if (!Object.hasOwn(durations, type) || type === 'surge-strike') continue;
         let point = unitEffects.has(type) ? tile : enemyPoint(event, battle);
         if (type === 'recruit') point = { x: columns[1], y: battle ? 454 : 361 };
-        if (type === 'heal') point = event.amount > 0 ? positions[event.to] : null;
+        if (type === 'heal') point = event.amount > 0 ? actorPoint(event.to, positions, time, false) : null;
         if (type === 'attack') {
           attack = tile && point ? recordAttack(event, point, actorPoint(cell, positions, time, animate), time, animate, battle) : null;
           currentHits = attack?.hits ?? [];
@@ -2815,7 +2928,7 @@
           effect.cueAt = effect.time + (animate ? .16 : 0);
         }
         if (type === 'ward') {
-          effect.targets = (event.targets || []).flatMap(target => positions[target.cell] ? [positions[target.cell]] : []);
+          effect.targets = (event.targets || []).flatMap(target => positions[target.cell] ? [actorPoint(target.cell, positions, time, false)] : []);
           if (!effect.targets.length) continue;
           if (event.gear === 'sash' && attack?.cell === cell) {
             effect.recordedAt = time;
@@ -2833,7 +2946,7 @@
     function battleTail(time) {
       let until = time;
       for (const effect of effects) {
-        if (!effect.battle || !['attack', 'enemy-strike', 'gear-impact', 'vanish', 'breach'].includes(effect.type)) continue;
+        if (!effect.battle || !['attack', 'enemy-strike', 'gear-impact', 'lantern-ward', 'vanish', 'breach'].includes(effect.type)) continue;
         const end = reduced.matches ? (effect.recordedAt ?? effect.time) + .16 : effect.time + effect.duration;
         until = Math.max(until, end);
       }
