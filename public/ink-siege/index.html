@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <base href="/ink-siege/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#eae2ce">
+  <meta name="description" content="烽渡是一款单机水墨即时策略游戏。沿水陆道路调兵，抢占城池，选择军略。">
+  <title>烽渡 · BitFox</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/seal.svg">
+  <link rel="preload" href="./assets/river.webp" as="image">
+  <link rel="stylesheet" href="./siege.css">
+</head>
+<body>
+  <header class="site-head">
+    <a class="home-link" href="/" aria-label="返回 BitFox 首页"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5 9 12l5.5 5.5"/></svg>BitFox</a>
+    <div class="game-brand"><img src="./assets/seal.svg" alt="" width="34" height="34"><h1>烽渡</h1></div>
+    <div class="head-controls">
+      <button type="button" class="icon-button" id="sound" title="声音" aria-label="声音" aria-pressed="true" data-symbol="sound"></button>
+      <button type="button" class="icon-button" id="pause" title="暂停或继续 (空格)" aria-label="暂停或继续" aria-pressed="false" data-symbol="pause"></button>
+      <button type="button" class="icon-button" id="help" title="玩法说明" aria-label="玩法说明" data-symbol="help"></button>
+    </div>
+  </header>
+
+  <main class="war-room">
+    <section class="play-area" aria-label="战场">
+      <div class="battlefield" id="map">
+        <div class="map-art" id="map-art" aria-hidden="true"></div>
+        <canvas id="tactics-view" aria-hidden="true"></canvas>
+        <div class="map-heading" aria-hidden="true">
+          <div class="map-legend"><span class="jade-mark"></span><b id="jade-count">1</b><span class="map-legend-name">青军</span></div>
+          <div class="map-legend"><span class="rubric-mark"></span><b id="red-count">2</b><span class="map-legend-name">朱军</span></div>
+        </div>
+        <div class="battle-clock" aria-label="战斗时间"><span id="clock">00:00</span><button type="button" id="speed" title="切换行军倍速" aria-label="切换行军倍速">1×</button></div>
+        <div class="forts" id="forts" aria-label="城池"></div>
+        <div id="field-toast" class="field-toast" role="status" hidden></div>
+        <div class="map-corner" aria-hidden="true"></div>
+      </div>
+      <div class="command-deck">
+        <div class="selection-copy"><strong id="order-title">选城派兵</strong><span id="order-detail">可滑过多座己方城池</span></div>
+        <div class="command-actions">
+          <div class="ratio-group" role="group" aria-label="出兵比例">
+            <button type="button" data-ratio="0.5" aria-pressed="false" title="派一半兵力 (1)">半</button>
+            <button type="button" data-ratio="0.75" aria-pressed="true" title="派四分之三兵力 (2)">众</button>
+            <button type="button" data-ratio="1" aria-pressed="false" title="派全部兵力 (3)">全</button>
+          </div>
+          <button type="button" id="signal" class="signal-button" title="燃烽，临时加快全军行军" disabled><i data-symbol="fire" aria-hidden="true"></i><span>燃烽</span><b id="flames">1</b></button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="war-record" aria-label="战图与军略">
+      <header class="chapter-intro">
+        <span class="terrain" id="terrain">河谷</span>
+        <h2 id="chapter-title">烟水驿</h2>
+        <p id="chapter-description">抢下两岸的粮寨和驿站，再渡河夹击北城。</p>
+      </header>
+      <div id="campaign" class="chapter-list" aria-label="选择战图"></div>
+      <div class="settings-row">
+        <label for="difficulty">难度</label>
+        <select id="difficulty"><option value="calm">练兵</option><option value="standard">行军</option><option value="hard">鏖战</option></select>
+        <button type="button" id="restart" class="text-button">重开</button>
+      </div>
+      <section class="war-notes">
+        <h3>军略 <span id="doctrine-count">0 / 3</span></h3>
+        <div id="doctrines" class="doctrines"></div>
+        <p class="note" id="draft-note">占领第 1、3、5 座新城时选取军略。</p>
+        <h3>战报</h3>
+        <ul class="report-list" id="reports"><li>沿道路夺下所有朱军城池。</li></ul>
+      </section>
+    </aside>
+  </main>
+
+  <dialog id="field-dialog" class="field-dialog" aria-labelledby="dialog-title"></dialog>
+  <script type="module" src="./siege.mjs"></script>
+</body>
+</html>

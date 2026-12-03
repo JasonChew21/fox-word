@@ -2,6 +2,7 @@
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/ink-pass", "destination": "/ink-pass/index.html" },
-    { "source": "/((?!ink-pass(?:/|$)).*)", "destination": "/" }
+    { "source": "/ink-siege", "destination": "/ink-siege/index.html" },
+    { "source": "/((?!(?:ink-pass|ink-siege)(?:/|$)).*)", "destination": "/" }
   ]
 }
