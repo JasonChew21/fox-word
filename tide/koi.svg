@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="15" fill="#052d3c"/>
+  <circle cx="32" cy="32" r="5" fill="#ffdb89"/>
+  <g id="carp">
+    <path d="M47 14C38 5 18 11 12 27c-4 11 2 24 14 28-9-8-5-14-9-19 2 2 5 1 8 0-4-1-4-5-2-9 4-8 14-5 19-5 6 0 10-4 5-8Z" fill="#f8e7c0"/>
+    <path d="M31 12c-4 2-5 5-2 8l5 2 9-1c0-4-4-7-7-9Z" fill="#e76942"/>
+    <circle cx="45" cy="16" r="1.6" fill="#042b36"/>
+  </g>
+  <use href="#carp" transform="rotate(180 32 32)"/>
+</svg>
