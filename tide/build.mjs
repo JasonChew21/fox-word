@@ -1,4 +1,5 @@
 import { mkdir, copyFile, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { strict as assert } from 'node:assert';
 
 // Only ship the standalone pond. The old Vite project, API sources and game
@@ -8,6 +9,17 @@ const out = new URL('../dist/tide/', here);
 const source = await readFile(new URL('tide.html',here),'utf8');
 assert(source.includes('<title>潮生</title>') && source.includes('data-letter=""'));
 assert(!source.includes('/Users/') && !source.includes('/private/tmp/'));
+const assets = {};
+await mkdir(new URL('textures/',out),{recursive:true});
+for (const name of ['pool','lagoon','koi','pearl','mantle','plume','talon','dragon']) {
+  const data = await readFile(new URL('textures/'+name+'.webp',here));
+  const stamp = createHash('sha256').update(data).digest('hex').slice(0,12);
+  const address = 'textures/'+name+'-'+stamp+'.webp';
+  assets[name] = '/' + address;
+  await writeFile(new URL(address,out),data);
+}
+const placeholder = async key => 'data:image/webp;base64,' +
+  (await readFile(new URL('textures/'+key+'-preview.webp',here))).toString('base64');
 const head = `<title>潮生 · BitFox</title>
 <meta name="description" content="划水引鲤，画圆唤龙。写下一至四个字，让池里的游鱼替你落笔。">
 <meta property="og:type" content="website">
@@ -24,8 +36,12 @@ const head = `<title>潮生 · BitFox</title>
 <link rel="icon" type="image/svg+xml" href="/koi.svg">`;
 // The original inline script is preserved byte for byte. Keeping network
 // metadata out of its embedded template keeps exported letters offline.
-const page = source.replace('<title>潮生</title>', () => head)
+const page = source.replace('<script>', () => "<script data-textures='" + JSON.stringify(assets) + "'>").replace('<title>潮生</title>', () => head)
   .replace('</style>', `
+.dawn{background:linear-gradient(#02172545,#02172545),url("${await placeholder('lagoon')}") center / 100% 100% no-repeat,#021725;transition-duration:.38s;pointer-events:auto}
+@media(max-aspect-ratio:91/100){.dawn{background-image:linear-gradient(#02172545,#02172545),url("${await placeholder('pool')}")}}
+.ready .dawn{pointer-events:none}
+.dawn span{margin-top:-3vh}
 @media(prefers-reduced-motion:no-preference){
   .dawn span::before{content:"";display:block;height:100%;border:1px solid #ffe0a4;
     border-radius:50%;animation:beckon 2s .45s ease-out infinite}
@@ -33,8 +49,8 @@ const page = source.replace('<title>潮生</title>', () => head)
   @keyframes beckon{from{opacity:.66;transform:scale(1)}to{opacity:0;transform:scale(8)}}
 }
 </style>`);
-assert.equal(page.slice(page.indexOf('<script>')),source.slice(source.indexOf('<script>')));
-await mkdir(out,{recursive:true});
+assert(page.endsWith(source.slice(source.indexOf('<script>') + 8)));
+assert(Buffer.byteLength(page) < 420000,'Initial HTML exceeded mobile budget');
 await writeFile(new URL('index.html',out),page);
 for (const name of ['koi.svg','tide-cover.jpg','404.html']) {
   await copyFile(new URL(name,here),new URL(name,out));
